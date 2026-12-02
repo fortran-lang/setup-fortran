@@ -102724,13 +102724,24 @@ async function flang_debian_resolveInstalledVersion(fc) {
 // macOS asset naming on GitHub releases:
 //   ARM64: LLVM-{patch}-macOS-ARM64.tar.xz  (available for 19–21)
 //   X64:   LLVM-{patch}-macOS-X64.tar.xz    (available for 19; verified at runtime)
+// No macOS-X64 asset has been published for 22 or 23.
 //
-// LLVM 23.1.0 published no macOS binaries at all; 23.1.1 re-added
-// LLVM-23.1.1-macOS-ARM64.tar.xz but it ships no flang/flang-new binary
-// (upstream Release.cmake excludes flang on Darwin, see
-// llvm/llvm-project#160546 — CI fails with "Could not find flang binary").
-// So 23+ cannot be added as concrete versions here. On macOS, Flang 23 is
-// only available through `version: latest`, which tracks the Homebrew formula.
+// 23+ cannot be added as concrete versions here, for two independent reasons:
+//
+//   1. The macOS asset is intermittent. 23.1.0, 23.1.6 and 23.1.7 published no
+//      macOS binaries at all; 23.1.1–23.1.5 published ARM64 only.
+//   2. Even when a macOS tarball is published it carries no flang/flang-new
+//      binary. Upstream's release configuration only adds flang to the project
+//      list when the build host is not Darwin:
+//        if (NOT ${CMAKE_HOST_SYSTEM_NAME} MATCHES "Darwin")
+//          list(APPEND DEFAULT_PROJECTS "flang")
+//      (clang/cmake/caches/Release.cmake, see llvm/llvm-project#160546). The
+//      installer would fail with "Could not find flang binary".
+//
+// Do not re-add 23+ on the strength of a macOS asset appearing in a release:
+// check that the tag's Release.cmake includes flang for Darwin first. On macOS,
+// Flang 23 is only available through `version: latest`, which tracks the
+// Homebrew formula.
 //
 // LATEST is listed first so it is the default when no version is specified.
 const flang_darwin_SUPPORTED_VERSIONS = {
