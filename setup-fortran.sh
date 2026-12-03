@@ -268,7 +268,7 @@ install_gcc_choco()
     # ...and install selected version
     case $resolved_version in
       16)
-        choco install mingw --version 16.1.0 --force
+        choco install mingw --version 16.2.0 --force
         # mingw 13+ on Windows doesn't create shims (http://disq.us/p/2w5c5tj)
         # so hide Strawberry compilers and manually add mingw bin dir to PATH
         mkdir "$RUNNER_TEMP/strawberry"
