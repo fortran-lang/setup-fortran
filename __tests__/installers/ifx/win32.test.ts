@@ -76,6 +76,18 @@ describe("installWin32 (ifx)", () => {
     expect(mockedDownloadTool).not.toHaveBeenCalled();
   });
 
+  it("downloads the 2026.2.1 Windows installer", async () => {
+    mockedRestoreCache.mockResolvedValue(undefined);
+    mockedDownloadTool.mockResolvedValue("C:\\Temp\\installer.exe");
+
+    await installWin32({ ...baseInputs, version: "2026.2.1" });
+
+    expect(mockedDownloadTool).toHaveBeenCalledWith(
+      "https://registrationcenter-download.intel.com/akdlm/IRC_NAS/749d20f8-fa1d-4838-a07f-1375db9ee482/intel-fortran-compiler-2026.2.1.9_offline.exe",
+      expect.any(String),
+    );
+  });
+
   it("downloads and installs if not in cache", async () => {
     mockedRestoreCache.mockResolvedValue(undefined);
     mockedDownloadTool.mockResolvedValue("C:\\Temp\\installer.exe");
