@@ -17,8 +17,6 @@ macos-15-intel,intel-classic,2021.7.1,
 macos-15-intel,intel-classic,2021.8,&check;
 macos-15-intel,intel-classic,2021.9,&check;
 macos-15-intel,intel,2021.1.2,
-macos-15-intel,intel,2021.1,&check;
-macos-15-intel,intel,2021.2,&check;
 macos-15-intel,intel,2021.4,
 macos-15-intel,intel,2022.0,
 macos-15-intel,intel,2022.1,
