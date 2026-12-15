@@ -109,8 +109,8 @@ describe("installDarwin (Flang)", () => {
     });
   });
 
-  it("installs via Homebrew when version is LATEST", async () => {
-    await installDarwin(baseInputs);
+  it("installs via Homebrew when version is LATEST on ARM64", async () => {
+    await installDarwin({ ...baseInputs, arch: Arch.ARM64 });
 
     expect(mockedExec).toHaveBeenCalledWith(
       "brew",
@@ -119,6 +119,27 @@ describe("installDarwin (Flang)", () => {
         ignoreReturnCode: true,
         env: expect.objectContaining({ HOMEBREW_NO_AUTO_UPDATE: "1" }),
       }),
+    );
+  });
+
+  it("installs via the GitHub tarball (not Homebrew) when version is LATEST on X64", async () => {
+    // X64 has no LATEST entry: the default resolves to the newest concrete
+    // version ("19"), whose tarball is the only Intel build shipping flang.
+    mockedTc.find.mockReturnValue("");
+    mockedTc.downloadTool.mockResolvedValue("/tmp/llvm.tar.xz");
+    mockedTc.extractTar.mockResolvedValue("/tmp/llvm-extracted");
+    mockedTc.cacheDir.mockResolvedValue("/cache/llvm");
+
+    await installDarwin(baseInputs);
+
+    expect(mockedTc.downloadTool).toHaveBeenCalledWith(
+      expect.stringContaining("github.com/llvm/llvm-project/releases/download"),
+      expect.stringContaining("LLVM-19.1.7-macOS-X64"),
+    );
+    expect(mockedExec).not.toHaveBeenCalledWith(
+      "brew",
+      ["install", "--skip-post-install", "flang"],
+      expect.anything(),
     );
   });
 
@@ -168,7 +189,7 @@ describe("installDarwin (Flang)", () => {
   });
 
   it("exports environment variables", async () => {
-    await installDarwin(baseInputs);
+    await installDarwin({ ...baseInputs, arch: Arch.ARM64 });
 
     expect(mockedExportVariable).toHaveBeenCalledWith(
       "SDKROOT",
@@ -177,7 +198,10 @@ describe("installDarwin (Flang)", () => {
   });
 
   it("resolves and returns the installed version", async () => {
-    const result = await installDarwin(baseInputs);
+    const result = await installDarwin({
+      ...baseInputs,
+      arch: Arch.ARM64,
+    });
     expect(result).toEqual({
       version: "flang version 18.1.0",
       fc: "/usr/local/opt/flang/bin/flang",
@@ -266,7 +290,10 @@ describe("installDarwin (Flang)", () => {
       });
 
       jest.useFakeTimers();
-      const installPromise = installDarwin(baseInputs);
+      const installPromise = installDarwin({
+        ...baseInputs,
+        arch: Arch.ARM64,
+      });
 
       for (let i = 0; i < 10; i++) await Promise.resolve();
       expect(brewAttempts).toBe(1);
@@ -290,7 +317,10 @@ describe("installDarwin (Flang)", () => {
       });
 
       jest.useFakeTimers();
-      const installPromise = installDarwin(baseInputs);
+      const installPromise = installDarwin({
+        ...baseInputs,
+        arch: Arch.ARM64,
+      });
 
       for (let i = 0; i < 10; i++) await Promise.resolve();
       jest.advanceTimersByTime(15_000); // backoff after attempt 1

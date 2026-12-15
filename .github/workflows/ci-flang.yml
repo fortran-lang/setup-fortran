@@ -60,11 +60,11 @@ jobs:
           - image: macos-26
             toolchain: { compiler: flang } # only latest version available from brew
           - image: macos-26-intel
-            toolchain: { compiler: flang } # only latest version available from brew
+            toolchain: { compiler: flang } # latest tarball version
           - image: macos-15
             toolchain: { compiler: flang } # only latest version available from brew
           - image: macos-15-intel
-            toolchain: { compiler: flang } # only latest version available from brew
+            toolchain: { compiler: flang } # latest tarball version
           - image: macos-26
             toolchain: { compiler: flang, version: "21" }
           - image: macos-26

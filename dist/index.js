@@ -102725,34 +102725,19 @@ async function flang_debian_resolveInstalledVersion(fc) {
 // Make sure the versions are always in descending order. The first one will be
 // used as the default if no version was specified by the user.
 //
-// LATEST (default) → install via Homebrew (always the freshest, no maintenance).
-// Major or patch version → download from official LLVM GitHub releases.
+// ARM64: LATEST (default) via Homebrew; concrete versions from LLVM GitHub
+// releases (macOS-ARM64 tarballs for 19-21).
 //
-// macOS asset naming on GitHub releases:
-//   ARM64: LLVM-{patch}-macOS-ARM64.tar.xz  (available for 19–21)
-//   X64:   LLVM-{patch}-macOS-X64.tar.xz    (available for 19; verified at runtime)
-// No macOS-X64 asset has been published for 22 or 23.
+// X64 (Intel): concrete only, default "19". No LATEST: Homebrew no longer
+// bottles Intel macOS (brew flang would build from source and time out),
+// and no macOS-X64 LLVM tarball >= 20 ships flang (20.x X64 builds exclude
+// the flang project; 21+ have no X64 asset; 22+ excludes flang on Darwin).
+// Only 19.x X64 tarballs ship flang-new. Do not add 20+ for X64 based on
+// asset existence alone; check the tag's release workflow built flang.
 //
-// 23+ cannot be added as concrete versions here, for two independent reasons:
-//
-//   1. The macOS asset is intermittent. 23.1.0, 23.1.6 and 23.1.7 published no
-//      macOS binaries at all; 23.1.1–23.1.5 published ARM64 only.
-//   2. Even when a macOS tarball is published it carries no flang/flang-new
-//      binary. Upstream's release configuration only adds flang to the project
-//      list when the build host is not Darwin:
-//        if (NOT ${CMAKE_HOST_SYSTEM_NAME} MATCHES "Darwin")
-//          list(APPEND DEFAULT_PROJECTS "flang")
-//      (clang/cmake/caches/Release.cmake, see llvm/llvm-project#160546). The
-//      installer would fail with "Could not find flang binary".
-//
-// Do not re-add 23+ on the strength of a macOS asset appearing in a release:
-// check that the tag's Release.cmake includes flang for Darwin first. On macOS,
-// Flang 23 is only available through `version: latest`, which tracks the
-// Homebrew formula.
-//
-// LATEST is listed first so it is the default when no version is specified.
+// LATEST is listed first on ARM64 so it is the default there.
 const flang_darwin_SUPPORTED_VERSIONS = {
-    [Arch.X64]: [types_LATEST, "19"],
+    [Arch.X64]: ["19"],
     [Arch.ARM64]: [types_LATEST, "21", "20", "19"], // Only on macos-15+ runners
 };
 // macOS asset suffix per arch in official LLVM GitHub releases.
