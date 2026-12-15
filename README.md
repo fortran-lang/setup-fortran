@@ -254,9 +254,8 @@ Notes:
 | 17      |              | ✓            | ✓            |                  | ✓                | ✓                |          |                |          |                |              |              |                |                        |                        |
 | 16      |              |              | ✓            |                  |                  |                  |          |                |          |                |              |              |                |                        |                        |
 
-> Specific patch versions (e.g. `21.1.6`) are supported on macOS and native
-> Windows runners and validated against available GitHub releases. Patch
-> versions are not individually tested.
+> Exact patch versions such as `21.1.6` work on macOS and native Windows. They
+> are checked against GitHub releases, but not individually tested.
 
 ---
 
@@ -286,7 +285,7 @@ steps:
 If omitted, `compiler` defaults to `gfortran` and `version` to the latest
 supported version for the platform.
 
-### Specific Version
+### Pinned Versions
 
 ```yaml
 - uses: fortran-lang/setup-fortran@v2
