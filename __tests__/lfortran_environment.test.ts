@@ -1,8 +1,11 @@
 import * as core from "@actions/core";
 import * as exec from "@actions/exec";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import {
-  applyMiniforgeTimeoutEnv,
-  condaCreateWithRetry,
+  applyMicromambaTimeoutEnv,
+  micromambaCreateWithRetry,
 } from "../src/lfortran_environment";
 
 jest.mock("@actions/core");
@@ -11,7 +14,8 @@ jest.mock("@actions/exec");
 const mockedExec = exec.exec as jest.MockedFunction<typeof exec.exec>;
 const mockedInfo = core.info as jest.MockedFunction<typeof core.info>;
 
-const CONDA_BIN = "/tool-cache/miniforge/bin/conda";
+const MICROMAMBA_BIN = "/tool-cache/micromamba/bin/micromamba";
+const ROOT_PREFIX = "/tool-cache/mamba";
 const CREATE_ARGS = [
   "create",
   "-y",
@@ -33,32 +37,39 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-describe("condaCreateWithRetry", () => {
+describe("micromambaCreateWithRetry", () => {
   it("creates the environment on the first attempt without retrying", async () => {
     mockedExec.mockResolvedValue(0);
 
-    await condaCreateWithRetry(CONDA_BIN, CREATE_ARGS);
+    await micromambaCreateWithRetry(MICROMAMBA_BIN, CREATE_ARGS, ROOT_PREFIX);
 
     expect(mockedExec).toHaveBeenCalledTimes(1);
     expect(mockedInfo).not.toHaveBeenCalled();
   });
 
-  it("runs conda with ignoreReturnCode so a non-zero exit is retryable", async () => {
+  it("runs micromamba with ignoreReturnCode and a scoped root prefix", async () => {
     mockedExec.mockResolvedValue(0);
 
-    await condaCreateWithRetry(CONDA_BIN, CREATE_ARGS);
+    await micromambaCreateWithRetry(MICROMAMBA_BIN, CREATE_ARGS, ROOT_PREFIX);
 
     expect(mockedExec).toHaveBeenCalledWith(
-      CONDA_BIN,
+      MICROMAMBA_BIN,
       CREATE_ARGS,
-      expect.objectContaining({ ignoreReturnCode: true }),
+      expect.objectContaining({
+        ignoreReturnCode: true,
+        env: expect.objectContaining({ MAMBA_ROOT_PREFIX: ROOT_PREFIX }),
+      }),
     );
   });
 
   it("retries once and succeeds after a transient failure", async () => {
     mockedExec.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
 
-    const install = condaCreateWithRetry(CONDA_BIN, CREATE_ARGS);
+    const install = micromambaCreateWithRetry(
+      MICROMAMBA_BIN,
+      CREATE_ARGS,
+      ROOT_PREFIX,
+    );
 
     await jest.advanceTimersByTimeAsync(15_000);
     await install;
@@ -66,7 +77,7 @@ describe("condaCreateWithRetry", () => {
     expect(mockedExec).toHaveBeenCalledTimes(2);
     expect(mockedInfo).toHaveBeenCalledTimes(1);
     expect(mockedInfo).toHaveBeenCalledWith(
-      "conda create failed (attempt 1/3), retrying in 15s...",
+      "micromamba create failed (attempt 1/3), retrying in 15s...",
     );
   });
 
@@ -76,13 +87,17 @@ describe("condaCreateWithRetry", () => {
       .mockResolvedValueOnce(1)
       .mockResolvedValueOnce(0);
 
-    const install = condaCreateWithRetry(CONDA_BIN, CREATE_ARGS);
+    const install = micromambaCreateWithRetry(
+      MICROMAMBA_BIN,
+      CREATE_ARGS,
+      ROOT_PREFIX,
+    );
 
     await jest.advanceTimersByTimeAsync(15_000);
     expect(mockedExec).toHaveBeenCalledTimes(2);
     expect(mockedInfo).toHaveBeenNthCalledWith(
       1,
-      "conda create failed (attempt 1/3), retrying in 15s...",
+      "micromamba create failed (attempt 1/3), retrying in 15s...",
     );
 
     await jest.advanceTimersByTimeAsync(30_000);
@@ -91,16 +106,21 @@ describe("condaCreateWithRetry", () => {
     expect(mockedExec).toHaveBeenCalledTimes(3);
     expect(mockedInfo).toHaveBeenNthCalledWith(
       2,
-      "conda create failed (attempt 2/3), retrying in 30s...",
+      "micromamba create failed (attempt 2/3), retrying in 30s...",
     );
   });
 
   it("gives up after exhausting all retries", async () => {
     mockedExec.mockResolvedValue(1);
 
-    const install = condaCreateWithRetry(CONDA_BIN, CREATE_ARGS, 3);
+    const install = micromambaCreateWithRetry(
+      MICROMAMBA_BIN,
+      CREATE_ARGS,
+      ROOT_PREFIX,
+      3,
+    );
     const expectation = expect(install).rejects.toThrow(
-      "conda create failed after 3 attempts.",
+      "micromamba create failed after 3 attempts.",
     );
 
     await jest.advanceTimersByTimeAsync(15_000);
@@ -111,28 +131,71 @@ describe("condaCreateWithRetry", () => {
     expect(mockedInfo).toHaveBeenCalledTimes(2);
   });
 
+  it("removes a partial non-conda prefix before retrying", async () => {
+    const prefix = fs.mkdtempSync(
+      path.join(os.tmpdir(), "setup-fortran-prefix-"),
+    );
+    fs.mkdirSync(path.join(prefix, "partial"));
+    try {
+      mockedExec.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+
+      const install = micromambaCreateWithRetry(
+        MICROMAMBA_BIN,
+        ["create", "-y", "-p", prefix, "lfortran==0.63.0"],
+        ROOT_PREFIX,
+      );
+      await jest.advanceTimersByTimeAsync(15_000);
+      await install;
+
+      expect(fs.existsSync(prefix)).toBe(false);
+      expect(mockedInfo).toHaveBeenCalledWith(
+        expect.stringContaining("Removing partial non-conda environment"),
+      );
+    } finally {
+      fs.rmSync(prefix, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a prefix that already looks like a conda env", async () => {
+    const prefix = fs.mkdtempSync(
+      path.join(os.tmpdir(), "setup-fortran-prefix-"),
+    );
+    fs.mkdirSync(path.join(prefix, "conda-meta"));
+    try {
+      mockedExec.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+
+      const install = micromambaCreateWithRetry(
+        MICROMAMBA_BIN,
+        ["create", "-y", "-p", prefix, "lfortran==0.63.0"],
+        ROOT_PREFIX,
+      );
+      await jest.advanceTimersByTimeAsync(15_000);
+      await install;
+
+      expect(fs.existsSync(prefix)).toBe(true);
+    } finally {
+      fs.rmSync(prefix, { recursive: true, force: true });
+    }
+  });
+
   it("does not warn or retry when only one attempt is allowed", async () => {
     mockedExec.mockResolvedValue(1);
 
     await expect(
-      condaCreateWithRetry(CONDA_BIN, CREATE_ARGS, 1),
-    ).rejects.toThrow("conda create failed after 1 attempts.");
+      micromambaCreateWithRetry(MICROMAMBA_BIN, CREATE_ARGS, ROOT_PREFIX, 1),
+    ).rejects.toThrow("micromamba create failed after 1 attempts.");
 
     expect(mockedExec).toHaveBeenCalledTimes(1);
     expect(mockedInfo).not.toHaveBeenCalled();
   });
 });
 
-describe("applyMiniforgeTimeoutEnv", () => {
+describe("applyMicromambaTimeoutEnv", () => {
   const NETWORK_ENV_KEYS = [
     "MAMBA_REMOTE_CONNECT_TIMEOUT_SECS",
     "MAMBA_REMOTE_MAX_RETRIES",
     "MAMBA_REMOTE_BACKOFF_FACTOR",
     "MAMBA_NO_LOW_SPEED_LIMIT",
-    "CONDA_REMOTE_CONNECT_TIMEOUT_SECS",
-    "CONDA_REMOTE_READ_TIMEOUT_SECS",
-    "CONDA_REMOTE_MAX_RETRIES",
-    "CONDA_REMOTE_BACKOFF_FACTOR",
   ] as const;
   let savedEnv: Record<string, string | undefined>;
 
@@ -155,27 +218,21 @@ describe("applyMiniforgeTimeoutEnv", () => {
     }
   });
 
-  it("sets network settings for both micromamba and conda", () => {
-    applyMiniforgeTimeoutEnv();
+  it("sets micromamba network settings", () => {
+    applyMicromambaTimeoutEnv();
 
     expect(process.env.MAMBA_REMOTE_CONNECT_TIMEOUT_SECS).toBe("120");
     expect(process.env.MAMBA_REMOTE_MAX_RETRIES).toBe("5");
     expect(process.env.MAMBA_REMOTE_BACKOFF_FACTOR).toBe("2");
     expect(process.env.MAMBA_NO_LOW_SPEED_LIMIT).toBe("1");
-    expect(process.env.CONDA_REMOTE_CONNECT_TIMEOUT_SECS).toBe("120");
-    expect(process.env.CONDA_REMOTE_READ_TIMEOUT_SECS).toBe("300");
-    expect(process.env.CONDA_REMOTE_MAX_RETRIES).toBe("5");
-    expect(process.env.CONDA_REMOTE_BACKOFF_FACTOR).toBe("2");
   });
 
   it("does not override values already set by the user", () => {
     process.env.MAMBA_REMOTE_CONNECT_TIMEOUT_SECS = "42";
-    process.env.CONDA_REMOTE_READ_TIMEOUT_SECS = "99";
 
-    applyMiniforgeTimeoutEnv();
+    applyMicromambaTimeoutEnv();
 
     expect(process.env.MAMBA_REMOTE_CONNECT_TIMEOUT_SECS).toBe("42");
-    expect(process.env.CONDA_REMOTE_READ_TIMEOUT_SECS).toBe("99");
     expect(process.env.MAMBA_REMOTE_MAX_RETRIES).toBe("5");
   });
 });

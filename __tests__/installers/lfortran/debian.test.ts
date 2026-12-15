@@ -10,6 +10,7 @@ jest.mock("../../../src/verify_download");
 jest.mock("fs", () => ({
   ...jest.requireActual("fs"),
   existsSync: jest.fn(),
+  mkdirSync: jest.fn(),
   rmSync: jest.fn(),
 }));
 
@@ -51,7 +52,7 @@ describe("installDebian (LFortran)", () => {
     });
   });
 
-  it("downloads and installs Miniforge", async () => {
+  it("downloads Micromamba", async () => {
     await installDebian(baseInputs);
 
     expect(mockedExec).toHaveBeenCalledWith("curl", [
@@ -62,22 +63,20 @@ describe("installDebian (LFortran)", () => {
       "--retry-delay",
       "15",
       "-o",
-      expect.stringContaining("miniforge.sh"),
-      expect.stringContaining("Miniforge3-26.3.2-2-Linux-x86_64.sh"),
+      expect.stringContaining("micromamba"),
+      expect.stringContaining("micromamba-linux-64"),
     ]);
-    expect(mockedExec).toHaveBeenCalledWith("bash", [
-      expect.stringContaining("miniforge.sh"),
-      "-b",
-      "-p",
-      expect.stringContaining("miniforge"),
+    expect(mockedExec).toHaveBeenCalledWith("chmod", [
+      "+x",
+      expect.stringContaining("micromamba"),
     ]);
   });
 
-  it("installs lfortran via conda", async () => {
+  it("installs lfortran via micromamba", async () => {
     await installDebian(baseInputs);
 
     expect(mockedExec).toHaveBeenCalledWith(
-      expect.stringContaining("conda"),
+      expect.stringContaining("micromamba"),
       expect.arrayContaining([
         "create",
         "-y",
@@ -105,7 +104,7 @@ describe("installDebian (LFortran)", () => {
     mockedFs.existsSync.mockImplementation((filePath) => {
       if (environmentCreated) return true;
       const value = String(filePath);
-      if (value.endsWith("/miniforge/bin/conda")) return true;
+      if (value.endsWith("/micromamba/bin/micromamba")) return true;
       if (value.endsWith("/env/bin/lfortran")) return false;
       return value.includes("/setup-fortran/lfortran/linux/x64/0.63.0");
     });
@@ -119,7 +118,7 @@ describe("installDebian (LFortran)", () => {
     expect(mockedExec).toHaveBeenCalledWith("curl", expect.any(Array));
   });
 
-  it("installs lfortran on ARM64 via the aarch64 Miniforge installer", async () => {
+  it("installs lfortran on ARM64 via the aarch64 Micromamba binary", async () => {
     const inputs = { ...baseInputs, arch: Arch.ARM64, version: "0.64.0" };
     await installDebian(inputs);
 
@@ -131,11 +130,11 @@ describe("installDebian (LFortran)", () => {
       "--retry-delay",
       "15",
       "-o",
-      expect.stringContaining("miniforge.sh"),
-      expect.stringContaining("Miniforge3-26.3.2-2-Linux-aarch64.sh"),
+      expect.stringContaining("micromamba"),
+      expect.stringContaining("micromamba-linux-aarch64"),
     ]);
     expect(mockedExec).toHaveBeenCalledWith(
-      expect.stringContaining("conda"),
+      expect.stringContaining("micromamba"),
       expect.arrayContaining([
         "create",
         "-y",

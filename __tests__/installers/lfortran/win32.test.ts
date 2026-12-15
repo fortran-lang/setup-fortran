@@ -12,6 +12,7 @@ jest.mock("../../../src/verify_download");
 jest.mock("fs", () => ({
   ...jest.requireActual("fs"),
   existsSync: jest.fn(),
+  mkdirSync: jest.fn(),
   renameSync: jest.fn(),
   copyFileSync: jest.fn(),
   writeFileSync: jest.fn(),
@@ -62,8 +63,8 @@ describe("installWin32 (LFortran)", () => {
     });
   });
 
-  describe("Native (Conda)", () => {
-    it("downloads and installs Miniforge", async () => {
+  describe("Native (Micromamba)", () => {
+    it("downloads Micromamba", async () => {
       await installWin32(baseInputs);
 
       expect(mockedExec).toHaveBeenCalledWith("curl", [
@@ -74,20 +75,16 @@ describe("installWin32 (LFortran)", () => {
         "--retry-delay",
         "15",
         "-o",
-        expect.stringContaining("miniforge-install.exe"),
-        expect.stringContaining("Miniforge3-26.3.2-2-Windows-x86_64.exe"),
+        expect.stringContaining("micromamba.exe"),
+        expect.stringContaining("micromamba-win-64.exe"),
       ]);
-      expect(mockedExec).toHaveBeenCalledWith(
-        expect.stringContaining("miniforge-install.exe"),
-        ["/S", expect.stringContaining("/D=")],
-      );
     });
 
-    it("installs lfortran via conda", async () => {
+    it("installs lfortran via micromamba", async () => {
       await installWin32(baseInputs);
 
       expect(mockedExec).toHaveBeenCalledWith(
-        expect.stringContaining("conda.exe"),
+        expect.stringContaining("micromamba.exe"),
         expect.arrayContaining([
           "create",
           "-y",
@@ -96,6 +93,11 @@ describe("installWin32 (LFortran)", () => {
           "lfortran==0.63.0",
         ]),
         expect.objectContaining({ ignoreReturnCode: true }),
+      );
+      expect(mockedExec).not.toHaveBeenCalledWith(
+        expect.stringContaining("micromamba.exe"),
+        expect.arrayContaining(["--solver=classic"]),
+        expect.anything(),
       );
     });
 

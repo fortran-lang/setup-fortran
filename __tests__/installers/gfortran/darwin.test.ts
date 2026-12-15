@@ -194,11 +194,11 @@ describe("installDarwin (gfortran)", () => {
     expect(result.version).toContain("14.1.0");
   });
 
-  it("installs via conda-forge on X64 (Intel) with clang companions (<=14 layout)", async () => {
+  it("installs via micromamba/conda-forge on X64 (Intel) with clang companions", async () => {
     mockedFs.existsSync.mockImplementation((p) => {
       const s = String(p);
-      // No conda yet (fresh install), no plain clang++.
-      return !(s.endsWith("bin/conda") || s.endsWith("/clang++"));
+      // No micromamba yet (fresh install), no plain clang++.
+      return !(s.endsWith("bin/micromamba") || s.endsWith("/clang++"));
     });
     mockedFs.readdirSync.mockImplementation(
       () =>
@@ -213,13 +213,14 @@ describe("installDarwin (gfortran)", () => {
     });
 
     expect(mockedExec).toHaveBeenCalledWith(
-      expect.stringContaining("bin/conda"),
+      expect.stringContaining("bin/micromamba"),
       expect.arrayContaining([
         "create",
         "-c",
         "conda-forge",
         "--override-channels",
         "--strict-channel-priority",
+        "--no-rc",
         "gfortran=14",
       ]),
       expect.objectContaining({ ignoreReturnCode: true }),
@@ -242,7 +243,7 @@ describe("installDarwin (gfortran)", () => {
     expect(core.addPath).toHaveBeenCalledWith(expect.stringContaining("/bin"));
   });
 
-  it("reuses an existing conda env on X64 (Intel) with clang companions (15+ layout)", async () => {
+  it("reuses an existing micromamba env on X64 (Intel) with clang companions", async () => {
     mockedFs.existsSync.mockImplementation(() => true);
 
     const result = await installDarwin({
@@ -257,7 +258,7 @@ describe("installDarwin (gfortran)", () => {
       expect.anything(),
     );
     expect(mockedExec).not.toHaveBeenCalledWith(
-      expect.stringContaining("bin/conda"),
+      expect.stringContaining("bin/micromamba"),
       expect.arrayContaining(["create", expect.anything()]),
       expect.anything(),
     );
@@ -269,7 +270,7 @@ describe("installDarwin (gfortran)", () => {
     });
   });
 
-  it("reinstalls when the cached conda env reports a different major", async () => {
+  it("reinstalls when the cached micromamba env reports a different major", async () => {
     mockedFs.existsSync.mockImplementation(() => true);
     mockedExec.mockImplementation(async (commandLine, args, options) => {
       if (commandLine.endsWith("/bin/gfortran") && args?.[0] === "--version") {
@@ -288,13 +289,13 @@ describe("installDarwin (gfortran)", () => {
     });
 
     expect(mockedExec).toHaveBeenCalledWith(
-      expect.stringContaining("bin/conda"),
+      expect.stringContaining("bin/micromamba"),
       expect.arrayContaining(["create", "gfortran=15"]),
       expect.objectContaining({ ignoreReturnCode: true }),
     );
   });
 
-  it("fails when the conda env has no C++ companion", async () => {
+  it("fails when the micromamba env has no C++ companion", async () => {
     mockedFs.existsSync.mockImplementation(
       (p) => !String(p).endsWith("/clang++"),
     );
@@ -308,7 +309,7 @@ describe("installDarwin (gfortran)", () => {
     ).rejects.toThrow(/C\+\+ companion not found/);
   });
 
-  it("wipes the environment root before retrying a failed Miniforge install", async () => {
+  it("wipes the environment root before retrying a failed Micromamba download", async () => {
     jest.useFakeTimers();
     try {
       mockedFs.existsSync.mockImplementation(
@@ -325,14 +326,11 @@ describe("installDarwin (gfortran)", () => {
             >,
         );
 
-      let installerAttempts = 0;
+      let downloadAttempts = 0;
       mockedExec.mockImplementation(async (commandLine, args, options) => {
-        if (
-          commandLine === "bash" &&
-          String(args?.[0]).endsWith("miniforge.sh")
-        ) {
-          installerAttempts++;
-          if (installerAttempts === 1) throw new Error("network interrupted");
+        if (commandLine === "curl") {
+          downloadAttempts++;
+          if (downloadAttempts === 1) throw new Error("network interrupted");
         }
         if (
           commandLine.endsWith("/bin/gfortran") &&
@@ -350,7 +348,7 @@ describe("installDarwin (gfortran)", () => {
       await jest.advanceTimersByTimeAsync(15_000);
       await installation;
 
-      expect(installerAttempts).toBe(2);
+      expect(downloadAttempts).toBe(2);
       expect(mockedFs.rmSync).toHaveBeenCalledWith(
         expect.stringContaining(
           path.posix.join("gfortran", "darwin", Arch.X64, "14"),

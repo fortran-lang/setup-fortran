@@ -12,13 +12,12 @@ import {
 } from "../../types";
 import { resolveWindowsVersion } from "../../resolve_version";
 import { setupMSYS2 } from "../../setup_msys2";
-import { miniforgeInstaller as resolveMiniforgeInstaller } from "../../miniforge";
+import { micromambaInstaller as resolveMicromambaInstaller } from "../../micromamba";
 import { verifySha256 } from "../../verify_download";
 import {
-  condaCreateWithRetry,
-  createInstallerTempDir,
+  micromambaCreateWithRetry,
   isReusableLFortranEnvironment,
-  applyMiniforgeTimeoutEnv,
+  applyMicromambaTimeoutEnv,
   lfortranEnvironment,
   resetLFortranEnvironment,
 } from "../../lfortran_environment";
@@ -28,10 +27,10 @@ import { persistBinDirForBash } from "../../bash_env";
 // used as the default if no version was specified by the user.
 //
 // Native (conda-forge, default):
-//   x64 only — Miniforge pins no Windows ARM64 installer, so conda-forge
-//   lfortran is not available there. Conda-forge is the only source that
-//   provides current versioned lfortran binaries for Windows. The Miniforge
-//   installer is a native .exe that runs without MSYS2 or WSL.
+//   x64 only — conda-forge publishes no Windows ARM64 lfortran, so it is not
+//   available there. Conda-forge is the only source that provides current
+//   versioned lfortran binaries for Windows. Micromamba is a native .exe that
+//   runs without MSYS2 or WSL.
 //
 // UCRT64 / CLANG64 / CLANGARM64 (MSYS2/pacman, rolling release):
 //   UCRT64 and CLANG64 are x64, CLANGARM64 is the ARM64 subsystem. Version is
@@ -77,7 +76,7 @@ export async function installWin32(
 ): Promise<InstallationResult> {
   switch (inputs.msystem) {
     case Msystem.Native:
-      return await installConda(inputs);
+      return await installMicromamba(inputs);
     case Msystem.UCRT64:
     case Msystem.Clang64:
     case Msystem.ClangArm64:
@@ -85,14 +84,14 @@ export async function installWin32(
   }
 }
 
-// Installs lfortran via Miniforge/conda-forge. This is the only install path
+// Installs lfortran via Micromamba/conda-forge. This is the only install path
 // on Windows x64; ARM64 goes through MSYS2 clangarm64.
 //
 // Conda's directory layout on Windows differs from Linux/macOS:
 //   lfortran.exe lives in <prefix>\ (the prefix root itself), not bin\.
 //   Scripts\ holds Python entry-point wrappers; Library\bin\ holds DLLs.
 //   All three need to be on PATH for the toolchain to work correctly.
-async function installConda(inputs: Inputs): Promise<InstallationResult> {
+async function installMicromamba(inputs: Inputs): Promise<InstallationResult> {
   const version = resolveWindowsVersion(inputs, SUPPORTED_VERSIONS);
 
   core.info(
@@ -100,22 +99,20 @@ async function installConda(inputs: Inputs): Promise<InstallationResult> {
   );
 
   const environment = lfortranEnvironment(inputs, version);
-  const miniforge = resolveMiniforgeInstaller(OS.Windows, inputs.arch);
+  const micromamba = resolveMicromambaInstaller(OS.Windows, inputs.arch);
   if (await isReusableLFortranEnvironment(environment, version)) {
     core.info(`Reusing LFortran ${version} from ${environment.envPrefix}.`);
   } else {
-    applyMiniforgeTimeoutEnv();
+    applyMicromambaTimeoutEnv();
     for (let attempt = 1; attempt <= 3; attempt++) {
       resetLFortranEnvironment(environment);
-      const tempDir = createInstallerTempDir();
-      const miniforgeInstaller = path.win32.join(
-        tempDir,
-        "miniforge-install.exe",
-      );
       try {
         core.info(
-          `Downloading pinned Miniforge from ${miniforge.url} (attempt ${attempt.toString()}/3)...`,
+          `Downloading pinned Micromamba from ${micromamba.url} (attempt ${attempt.toString()}/3)...`,
         );
+        fs.mkdirSync(path.win32.dirname(environment.micromambaBinary), {
+          recursive: true,
+        });
         await exec.exec("curl", [
           "-fsSL",
           "--retry",
@@ -124,14 +121,10 @@ async function installConda(inputs: Inputs): Promise<InstallationResult> {
           "--retry-delay",
           "15",
           "-o",
-          miniforgeInstaller,
-          miniforge.url,
+          environment.micromambaBinary,
+          micromamba.url,
         ]);
-        await verifySha256(miniforgeInstaller, miniforge.sha256);
-        await exec.exec(miniforgeInstaller, [
-          "/S",
-          `/D=${environment.miniforgePrefix}`,
-        ]);
+        await verifySha256(environment.micromambaBinary, micromamba.sha256);
         break;
       } catch (error) {
         if (attempt === 3) {
@@ -139,28 +132,31 @@ async function installConda(inputs: Inputs): Promise<InstallationResult> {
         }
         const delaySeconds = attempt * 15;
         core.info(
-          `Miniforge install failed (attempt ${attempt.toString()}/3): ${String(error)}. ` +
+          `Micromamba install failed (attempt ${attempt.toString()}/3): ${String(error)}. ` +
             `Retrying in ${delaySeconds.toString()}s...`,
         );
         await new Promise((resolve) =>
           setTimeout(resolve, delaySeconds * 1000),
         );
-      } finally {
-        fs.rmSync(tempDir, { recursive: true, force: true });
       }
     }
 
-    await condaCreateWithRetry(environment.conda, [
-      "create",
-      "-y",
-      "-p",
-      environment.envPrefix,
-      "-c",
-      "conda-forge",
-      "--solver=classic",
-      `lfortran==${version}`,
-      "lld",
-    ]);
+    await micromambaCreateWithRetry(
+      environment.micromambaBinary,
+      [
+        "create",
+        "-y",
+        "-p",
+        environment.envPrefix,
+        "-c",
+        "conda-forge",
+        "--override-channels",
+        "--no-rc",
+        `lfortran==${version}`,
+        "lld",
+      ],
+      environment.packageCacheDir,
+    );
   }
 
   if (!fs.existsSync(environment.lfortran)) {
@@ -209,7 +205,7 @@ async function installConda(inputs: Inputs): Promise<InstallationResult> {
 
   const resolvedVersion = await resolveInstalledVersion(environment.lfortran);
   core.info(
-    `LFortran ${resolvedVersion} installed successfully on Windows (conda).`,
+    `LFortran ${resolvedVersion} installed successfully on Windows (micromamba).`,
   );
   // The companion C/C++ compiler is the system `clang`/`clang++` on PATH,
   // matching the macOS/Linux lfortran installers. The `lfortran` conda-forge

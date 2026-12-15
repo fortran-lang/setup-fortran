@@ -6,12 +6,11 @@ import * as path from "path";
 import { Arch, OS, type InstallationResult } from "../../types";
 import { resolveVersion } from "../../resolve_version";
 import type { Inputs } from "../../types";
-import { miniforgeInstaller } from "../../miniforge";
+import { micromambaInstaller } from "../../micromamba";
 import { verifySha256 } from "../../verify_download";
 import {
-  applyMiniforgeTimeoutEnv,
-  condaCreateWithRetry,
-  createInstallerTempDir,
+  applyMicromambaTimeoutEnv,
+  micromambaCreateWithRetry,
 } from "../../lfortran_environment";
 
 // Make sure the versions are always in descending order. The first one will be
@@ -29,7 +28,7 @@ export async function installDarwin(
 ): Promise<InstallationResult> {
   const version = resolveVersion(inputs, SUPPORTED_VERSIONS);
   if (inputs.arch === Arch.X64) {
-    return installCondaDarwin(version);
+    return installMicromambaDarwin(version);
   }
   core.info(
     `Installing GFortran ${version} on macOS (${inputs.arch}) via Homebrew...`,
@@ -147,16 +146,16 @@ async function exportSdkEnvironment(
   }
 }
 
-interface CondaEnvironment {
+interface MicromambaEnvironment {
   root: string;
-  miniforgePrefix: string;
-  conda: string;
+  micromambaInstallDir: string;
+  micromambaBinary: string;
   envPrefix: string;
   binDir: string;
   libDir: string;
 }
 
-function condaEnvironment(version: string): CondaEnvironment {
+function micromambaEnvironment(version: string): MicromambaEnvironment {
   const toolRoot =
     process.env.RUNNER_TOOL_CACHE ??
     path.posix.join(os.tmpdir(), "setup-fortran-tool-cache");
@@ -168,12 +167,16 @@ function condaEnvironment(version: string): CondaEnvironment {
     Arch.X64,
     version,
   );
-  const miniforgePrefix = path.posix.join(root, "miniforge");
+  const micromambaInstallDir = path.posix.join(root, "micromamba");
   const envPrefix = path.posix.join(root, "env");
   return {
     root,
-    miniforgePrefix,
-    conda: path.posix.join(miniforgePrefix, "bin", "conda"),
+    micromambaInstallDir,
+    micromambaBinary: path.posix.join(
+      micromambaInstallDir,
+      "bin",
+      "micromamba",
+    ),
     envPrefix,
     binDir: path.posix.join(envPrefix, "bin"),
     libDir: path.posix.join(envPrefix, "lib"),
@@ -187,13 +190,13 @@ function findClangPlusPlus(binDir: string): string | undefined {
 }
 
 async function isUsableEnvironment(
-  environment: CondaEnvironment,
+  environment: MicromambaEnvironment,
   fc: string,
   version: string,
 ): Promise<boolean> {
   const { binDir } = environment;
   if (
-    !fs.existsSync(environment.conda) ||
+    !fs.existsSync(environment.micromambaBinary) ||
     !fs.existsSync(fc) ||
     !fs.existsSync(path.posix.join(binDir, "clang")) ||
     findClangPlusPlus(binDir) === undefined
@@ -216,32 +219,32 @@ async function isUsableEnvironment(
   return new RegExp(`\\b${version}\\.\\d`).test(output);
 }
 
-async function installCondaDarwin(
+async function installMicromambaDarwin(
   version: string,
 ): Promise<InstallationResult> {
   core.info(
     `Installing GFortran ${version} on macOS (${Arch.X64}) via conda-forge...`,
   );
-  const environment = condaEnvironment(version);
+  const environment = micromambaEnvironment(version);
   const { binDir } = environment;
   const fc = path.posix.join(binDir, "gfortran");
 
   if (await isUsableEnvironment(environment, fc, version)) {
     core.info(`Reusing GFortran ${version} from ${environment.envPrefix}.`);
   } else {
-    applyMiniforgeTimeoutEnv();
-    const miniforge = miniforgeInstaller(OS.MacOS, Arch.X64);
+    applyMicromambaTimeoutEnv();
+    const micromamba = micromambaInstaller(OS.MacOS, Arch.X64);
     for (let attempt = 1; attempt <= 3; attempt++) {
       if (fs.existsSync(environment.root)) {
         fs.rmSync(environment.root, { recursive: true, force: true });
       }
-      fs.mkdirSync(path.dirname(environment.root), { recursive: true });
-      const tempDir = createInstallerTempDir();
-      const installerPath = path.join(tempDir, "miniforge.sh");
       try {
         core.info(
-          `Downloading pinned Miniforge from ${miniforge.url} (attempt ${attempt.toString()}/3)...`,
+          `Downloading pinned Micromamba from ${micromamba.url} (attempt ${attempt.toString()}/3)...`,
         );
+        fs.mkdirSync(path.dirname(environment.micromambaBinary), {
+          recursive: true,
+        });
         await exec.exec("curl", [
           "-fsSL",
           "--retry",
@@ -250,41 +253,39 @@ async function installCondaDarwin(
           "--retry-delay",
           "15",
           "-o",
-          installerPath,
-          miniforge.url,
+          environment.micromambaBinary,
+          micromamba.url,
         ]);
-        await verifySha256(installerPath, miniforge.sha256);
-        await exec.exec("bash", [
-          installerPath,
-          "-b",
-          "-p",
-          environment.miniforgePrefix,
-        ]);
+        await verifySha256(environment.micromambaBinary, micromamba.sha256);
+        await exec.exec("chmod", ["+x", environment.micromambaBinary]);
         break;
       } catch (error) {
         if (attempt === 3) throw error;
         const delaySeconds = attempt * 15;
         core.info(
-          `Miniforge install failed (attempt ${attempt.toString()}/3): ${String(error)}. Retrying in ${delaySeconds.toString()}s...`,
+          `Micromamba install failed (attempt ${attempt.toString()}/3): ${String(error)}. Retrying in ${delaySeconds.toString()}s...`,
         );
         await new Promise((resolve) =>
           setTimeout(resolve, delaySeconds * 1000),
         );
-      } finally {
-        fs.rmSync(tempDir, { recursive: true, force: true });
       }
     }
-    await condaCreateWithRetry(environment.conda, [
-      "create",
-      "-y",
-      "-p",
-      environment.envPrefix,
-      "-c",
-      "conda-forge",
-      "--override-channels",
-      "--strict-channel-priority",
-      `gfortran=${version}`,
-    ]);
+    await micromambaCreateWithRetry(
+      environment.micromambaBinary,
+      [
+        "create",
+        "-y",
+        "-p",
+        environment.envPrefix,
+        "-c",
+        "conda-forge",
+        "--override-channels",
+        "--strict-channel-priority",
+        "--no-rc",
+        `gfortran=${version}`,
+      ],
+      path.posix.join(environment.root, "mamba"),
+    );
   }
 
   if (!fs.existsSync(fc)) {

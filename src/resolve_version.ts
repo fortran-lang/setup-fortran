@@ -321,7 +321,8 @@ export function parseMajorOrPatch(input: string): {
  * as an integer and compared left-to-right: `2026.1.1` outranks `2026.1`, and
  * `2021.10` outranks `2021.2`.
  *
- * `LATEST` represents the newest rolling release (Homebrew, pacman, conda) and
+ * `LATEST` represents the newest rolling release (Homebrew, pacman,
+ * micromamba) and
  * therefore sorts above any concrete version; in a descending list it must
  * occupy the first (default) position.
  */

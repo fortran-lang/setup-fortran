@@ -42036,7 +42036,8 @@ function parseMajorOrPatch(input) {
  * as an integer and compared left-to-right: `2026.1.1` outranks `2026.1`, and
  * `2021.10` outranks `2021.2`.
  *
- * `LATEST` represents the newest rolling release (Homebrew, pacman, conda) and
+ * `LATEST` represents the newest rolling release (Homebrew, pacman,
+ * micromamba) and
  * therefore sorts above any concrete version; in a descending list it must
  * occupy the first (default) position.
  */
@@ -98875,45 +98876,47 @@ async function resolveInstalledVersion(version) {
     return output.trim();
 }
 
-;// CONCATENATED MODULE: ./src/miniforge.ts
+;// CONCATENATED MODULE: ./src/micromamba.ts
 
-const MINIFORGE_VERSION = "26.3.2-2";
+// Pinned Micromamba release. Unlike Miniforge, the standalone micromamba
+// binary needs no base environment: installing it is a single small download.
+const MICROMAMBA_VERSION = "2.10.0-0";
 const INSTALLERS = {
     [OS.Linux]: {
         [Arch.X64]: {
-            filename: `Miniforge3-${MINIFORGE_VERSION}-Linux-x86_64.sh`,
-            sha256: "42260ffe3830fb953d5eee1bbb32229ff06aa7c3833c1ed7a9a0420a95685d94",
+            filename: "micromamba-linux-64",
+            sha256: "701f39c06f8e6a670a0e186c8479b9e5c0502a2f0cda6cef65d83bdd2875e8bd",
         },
         [Arch.ARM64]: {
-            filename: `Miniforge3-${MINIFORGE_VERSION}-Linux-aarch64.sh`,
-            sha256: "f4096a92482b30f04534cddb63d8bc929118318deffac71d90fb89dc52359d22",
+            filename: "micromamba-linux-aarch64",
+            sha256: "3bb56786e21b9b24024f599fe9185b4a59dc3f9f59937a42311ee583adbbb23c",
         },
     },
     [OS.MacOS]: {
         [Arch.X64]: {
-            filename: `Miniforge3-${MINIFORGE_VERSION}-MacOSX-x86_64.sh`,
-            sha256: "a755192103de19bb2782685ac78820c2e00702e5f33e6e4f0a3bf3c214f45d69",
+            filename: "micromamba-osx-64",
+            sha256: "8421462a1ef1df9f7acd114f9e2a24c1332ce4f4e29f44465b4acb44e2755172",
         },
         [Arch.ARM64]: {
-            filename: `Miniforge3-${MINIFORGE_VERSION}-MacOSX-arm64.sh`,
-            sha256: "2657d94152343cff7c06159ac9fc09624d7879fa9575c5a0a324c571c4df0ade",
+            filename: "micromamba-osx-arm64",
+            sha256: "c547639f5caf742236641c362746abb4a3505774753ecd08fe341643670c4c01",
         },
     },
     [OS.Windows]: {
         [Arch.X64]: {
-            filename: `Miniforge3-${MINIFORGE_VERSION}-Windows-x86_64.exe`,
-            sha256: "088884aafcbf2e3355671d4e9b227b0d1cfb278e3bbe74ba2ad213c553874d70",
+            filename: "micromamba-win-64.exe",
+            sha256: "f8b4284bd4eb1134122eaf93b3ea6c7be567e596de5829e1a6f478e34e41974a",
         },
     },
 };
-function miniforgeInstaller(os, arch) {
+function micromambaInstaller(os, arch) {
     const installer = INSTALLERS[os][arch];
     if (!installer) {
-        throw new Error(`Miniforge ${MINIFORGE_VERSION} is unavailable for ${os} ${arch}.`);
+        throw new Error(`Micromamba ${MICROMAMBA_VERSION} is unavailable for ${os} ${arch}.`);
     }
     return {
         ...installer,
-        url: `https://github.com/conda-forge/miniforge/releases/download/${MINIFORGE_VERSION}/${installer.filename}`,
+        url: `https://github.com/mamba-org/micromamba-releases/releases/download/${MICROMAMBA_VERSION}/${installer.filename}`,
     };
 }
 
@@ -98969,32 +98972,34 @@ function lfortranEnvironment(inputs, version) {
     const toolRoot = process.env.RUNNER_TOOL_CACHE ??
         external_path_namespaceObject.join(external_os_.tmpdir(), "setup-fortran-tool-cache");
     const root = p.join(toolRoot, "setup-fortran", "lfortran", inputs.os, inputs.arch, version);
-    const miniforgePrefix = p.join(root, "miniforge");
+    const micromambaInstallDir = p.join(root, "micromamba");
     const envPrefix = p.join(root, "env");
     const binDir = windows
         ? p.join(envPrefix, "Library", "bin")
         : p.join(envPrefix, "bin");
     return {
         root,
-        miniforgePrefix,
-        conda: windows
-            ? p.join(miniforgePrefix, "Scripts", "conda.exe")
-            : p.join(miniforgePrefix, "bin", "conda"),
+        micromambaInstallDir,
+        micromambaBinary: windows
+            ? p.join(micromambaInstallDir, "micromamba.exe")
+            : p.join(micromambaInstallDir, "bin", "micromamba"),
+        packageCacheDir: p.join(root, "mamba"),
         envPrefix,
         binDir,
         lfortran: p.join(binDir, windows ? "lfortran.exe" : "lfortran"),
     };
 }
 async function isReusableLFortranEnvironment(environment, version) {
-    if (!external_fs_namespaceObject.existsSync(environment.conda) ||
+    if (!external_fs_namespaceObject.existsSync(environment.micromambaBinary) ||
         !external_fs_namespaceObject.existsSync(environment.lfortran)) {
         return false;
     }
     let output = "";
     try {
-        const exitCode = await exec_exec(environment.conda, ["run", "-p", environment.envPrefix, "lfortran", "--version"], {
+        const exitCode = await exec_exec(environment.micromambaBinary, ["run", "-p", environment.envPrefix, "lfortran", "--version"], {
             ignoreReturnCode: true,
             silent: true,
+            env: micromambaEnv(environment.packageCacheDir),
             listeners: {
                 stdout: (data) => {
                     output += data.toString();
@@ -99016,44 +99021,64 @@ function resetLFortranEnvironment(environment) {
     external_fs_namespaceObject.mkdirSync(external_path_namespaceObject.dirname(environment.root), { recursive: true });
 }
 // Make network operations more tolerant of slow/unstable runner networks.
-// The Miniforge installer bootstraps with micromamba, which only reads
-// MAMBA_* variables; the conda binary it installs reads CONDA_* variables
-// for the subsequent `conda create`. The default connect/resolve timeout is
-// too short on some GitHub-hosted runners (especially macOS), causing
-// intermittent "Resolving timed out after 30000 milliseconds" failures.
-// Mutating process.env (instead of passing an explicit env to exec) keeps
-// the exec call signatures unchanged for callers/tests.
-function applyMiniforgeTimeoutEnv() {
+// Micromamba reads the MAMBA_* variables; the default connect/resolve
+// timeout is too short on some GitHub-hosted runners (especially macOS),
+// causing intermittent "Resolving timed out after 30000 milliseconds"
+// failures. Mutating process.env (instead of passing an explicit env to
+// exec) keeps the exec call signatures unchanged for callers/tests.
+function applyMicromambaTimeoutEnv() {
     process.env.MAMBA_REMOTE_CONNECT_TIMEOUT_SECS ??= "120";
     process.env.MAMBA_REMOTE_MAX_RETRIES ??= "5";
     process.env.MAMBA_REMOTE_BACKOFF_FACTOR ??= "2";
     process.env.MAMBA_NO_LOW_SPEED_LIMIT ??= "1";
-    process.env.CONDA_REMOTE_CONNECT_TIMEOUT_SECS ??= "120";
-    process.env.CONDA_REMOTE_READ_TIMEOUT_SECS ??= "300";
-    process.env.CONDA_REMOTE_MAX_RETRIES ??= "5";
-    process.env.CONDA_REMOTE_BACKOFF_FACTOR ??= "2";
 }
-function createInstallerTempDir() {
-    const runnerTemp = process.env.RUNNER_TEMP ?? external_os_.tmpdir();
-    external_fs_namespaceObject.mkdirSync(runnerTemp, { recursive: true });
-    return external_fs_namespaceObject.mkdtempSync(external_path_namespaceObject.join(runnerTemp, "setup-fortran-"));
+function micromambaEnv(rootPrefix) {
+    const env = {};
+    for (const [key, value] of Object.entries(process.env)) {
+        if (value !== undefined)
+            env[key] = value;
+    }
+    env.MAMBA_ROOT_PREFIX = rootPrefix;
+    return env;
 }
-// `conda create` fetches channel repodata and downloads packages over the
+function envPrefixFromArgs(args) {
+    for (let i = 0; i < args.length; i++) {
+        if (args[i] === "-p" || args[i] === "--prefix")
+            return args[i + 1];
+        const inline = /^--prefix=(.+)$/.exec(args[i]);
+        if (inline)
+            return inline[1];
+    }
+    return undefined;
+}
+// `micromamba create` fetches channel repodata and downloads packages over the
 // network, both of which can fail transiently (read timeouts, 5xx, rate
-// limits). Retrying the whole command is safe: conda reuses its package cache,
-// so a retry only re-fetches what actually failed.
-async function condaCreateWithRetry(condaBin, args, maxAttempts = 3) {
+// limits). Retrying the whole command is safe: micromamba reuses its package
+// cache, so a retry only re-fetches what actually failed.
+async function micromambaCreateWithRetry(micromambaBin, args, rootPrefix, maxAttempts = 3) {
+    const envPrefix = envPrefixFromArgs(args);
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        const exitCode = await exec_exec(condaBin, args, {
+        const exitCode = await exec_exec(micromambaBin, args, {
             ignoreReturnCode: true,
+            env: micromambaEnv(rootPrefix),
         });
         if (exitCode === 0)
             return;
         if (attempt === maxAttempts) {
-            throw new Error(`conda create failed after ${maxAttempts.toString()} attempts.`);
+            throw new Error(`micromamba create failed after ${maxAttempts.toString()} attempts.`);
+        }
+        // A failed create can leave a partial directory at the prefix without
+        // conda-meta. On the next attempt micromamba aborts with "Non-conda
+        // folder exists at prefix", so clear it before retrying. A directory that
+        // already looks like a conda env is left alone: micromamba can repair it.
+        if (envPrefix &&
+            external_fs_namespaceObject.existsSync(envPrefix) &&
+            !external_fs_namespaceObject.existsSync(external_path_namespaceObject.join(envPrefix, "conda-meta"))) {
+            info(`Removing partial non-conda environment at ${envPrefix} before retrying.`);
+            external_fs_namespaceObject.rmSync(envPrefix, { recursive: true, force: true });
         }
         const delaySeconds = attempt * 15;
-        info(`conda create failed (attempt ${attempt.toString()}/${maxAttempts.toString()}), retrying in ${delaySeconds.toString()}s...`);
+        info(`micromamba create failed (attempt ${attempt.toString()}/${maxAttempts.toString()}), retrying in ${delaySeconds.toString()}s...`);
         await new Promise((resolve) => setTimeout(resolve, delaySeconds * 1000));
     }
 }
@@ -99081,7 +99106,7 @@ const darwin_SUPPORTED_VERSIONS = {
 async function installDarwin(inputs) {
     const version = resolveVersion(inputs, darwin_SUPPORTED_VERSIONS);
     if (inputs.arch === Arch.X64) {
-        return installCondaDarwin(version);
+        return installMicromambaDarwin(version);
     }
     info(`Installing GFortran ${version} on macOS (${inputs.arch}) via Homebrew...`);
     const formula = `gcc@${version}`;
@@ -99173,16 +99198,16 @@ async function exportSdkEnvironment(existingLibraryPath) {
         warning(`Could not determine SDKROOT path via xcrun. Err: ${error}`);
     }
 }
-function condaEnvironment(version) {
+function micromambaEnvironment(version) {
     const toolRoot = process.env.RUNNER_TOOL_CACHE ??
         external_path_namespaceObject.posix.join(external_os_.tmpdir(), "setup-fortran-tool-cache");
     const root = external_path_namespaceObject.posix.join(toolRoot, "setup-fortran", "gfortran", "darwin", Arch.X64, version);
-    const miniforgePrefix = external_path_namespaceObject.posix.join(root, "miniforge");
+    const micromambaInstallDir = external_path_namespaceObject.posix.join(root, "micromamba");
     const envPrefix = external_path_namespaceObject.posix.join(root, "env");
     return {
         root,
-        miniforgePrefix,
-        conda: external_path_namespaceObject.posix.join(miniforgePrefix, "bin", "conda"),
+        micromambaInstallDir,
+        micromambaBinary: external_path_namespaceObject.posix.join(micromambaInstallDir, "bin", "micromamba"),
         envPrefix,
         binDir: external_path_namespaceObject.posix.join(envPrefix, "bin"),
         libDir: external_path_namespaceObject.posix.join(envPrefix, "lib"),
@@ -99197,7 +99222,7 @@ function findClangPlusPlus(binDir) {
 }
 async function isUsableEnvironment(environment, fc, version) {
     const { binDir } = environment;
-    if (!external_fs_namespaceObject.existsSync(environment.conda) ||
+    if (!external_fs_namespaceObject.existsSync(environment.micromambaBinary) ||
         !external_fs_namespaceObject.existsSync(fc) ||
         !external_fs_namespaceObject.existsSync(external_path_namespaceObject.posix.join(binDir, "clang")) ||
         findClangPlusPlus(binDir) === undefined) {
@@ -99220,26 +99245,26 @@ async function isUsableEnvironment(environment, fc, version) {
     // must not make us reuse a compiler of the wrong major.
     return new RegExp(`\\b${version}\\.\\d`).test(output);
 }
-async function installCondaDarwin(version) {
+async function installMicromambaDarwin(version) {
     info(`Installing GFortran ${version} on macOS (${Arch.X64}) via conda-forge...`);
-    const environment = condaEnvironment(version);
+    const environment = micromambaEnvironment(version);
     const { binDir } = environment;
     const fc = external_path_namespaceObject.posix.join(binDir, "gfortran");
     if (await isUsableEnvironment(environment, fc, version)) {
         info(`Reusing GFortran ${version} from ${environment.envPrefix}.`);
     }
     else {
-        applyMiniforgeTimeoutEnv();
-        const miniforge = miniforgeInstaller(OS.MacOS, Arch.X64);
+        applyMicromambaTimeoutEnv();
+        const micromamba = micromambaInstaller(OS.MacOS, Arch.X64);
         for (let attempt = 1; attempt <= 3; attempt++) {
             if (external_fs_namespaceObject.existsSync(environment.root)) {
                 external_fs_namespaceObject.rmSync(environment.root, { recursive: true, force: true });
             }
-            external_fs_namespaceObject.mkdirSync(external_path_namespaceObject.dirname(environment.root), { recursive: true });
-            const tempDir = createInstallerTempDir();
-            const installerPath = external_path_namespaceObject.join(tempDir, "miniforge.sh");
             try {
-                info(`Downloading pinned Miniforge from ${miniforge.url} (attempt ${attempt.toString()}/3)...`);
+                info(`Downloading pinned Micromamba from ${micromamba.url} (attempt ${attempt.toString()}/3)...`);
+                external_fs_namespaceObject.mkdirSync(external_path_namespaceObject.dirname(environment.micromambaBinary), {
+                    recursive: true,
+                });
                 await exec_exec("curl", [
                     "-fsSL",
                     "--retry",
@@ -99248,30 +99273,22 @@ async function installCondaDarwin(version) {
                     "--retry-delay",
                     "15",
                     "-o",
-                    installerPath,
-                    miniforge.url,
+                    environment.micromambaBinary,
+                    micromamba.url,
                 ]);
-                await verifySha256(installerPath, miniforge.sha256);
-                await exec_exec("bash", [
-                    installerPath,
-                    "-b",
-                    "-p",
-                    environment.miniforgePrefix,
-                ]);
+                await verifySha256(environment.micromambaBinary, micromamba.sha256);
+                await exec_exec("chmod", ["+x", environment.micromambaBinary]);
                 break;
             }
             catch (error) {
                 if (attempt === 3)
                     throw error;
                 const delaySeconds = attempt * 15;
-                info(`Miniforge install failed (attempt ${attempt.toString()}/3): ${String(error)}. Retrying in ${delaySeconds.toString()}s...`);
+                info(`Micromamba install failed (attempt ${attempt.toString()}/3): ${String(error)}. Retrying in ${delaySeconds.toString()}s...`);
                 await new Promise((resolve) => setTimeout(resolve, delaySeconds * 1000));
             }
-            finally {
-                external_fs_namespaceObject.rmSync(tempDir, { recursive: true, force: true });
-            }
         }
-        await condaCreateWithRetry(environment.conda, [
+        await micromambaCreateWithRetry(environment.micromambaBinary, [
             "create",
             "-y",
             "-p",
@@ -99280,8 +99297,9 @@ async function installCondaDarwin(version) {
             "conda-forge",
             "--override-channels",
             "--strict-channel-priority",
+            "--no-rc",
             `gfortran=${version}`,
-        ]);
+        ], external_path_namespaceObject.posix.join(environment.root, "mamba"));
     }
     if (!external_fs_namespaceObject.existsSync(fc)) {
         throw new Error(`gfortran binary not found at expected path: ${fc}`);
@@ -100279,7 +100297,7 @@ async function installWin32(inputs) {
         case Msystem.Clang64:
         case Msystem.ClangArm64:
             throw new Error(`Clang/LLVM's clang-cl does not include gfortran and is not supported by this installer. ` +
-                `Please use the "native" msystem to install the latest gfortran via conda-forge, or ` +
+                `Please use the "native" msystem to install a pinned gfortran via Winlibs, or ` +
                 `use MSYS2 with msystem "ucrt64" for a rolling-release version of gfortran.`);
     }
 }
@@ -103616,8 +103634,8 @@ const lfortran_debian_SUPPORTED_VERSIONS = {
         "0.64.0",
     ],
 };
-// Downloads and installs a self-contained Miniforge installer into a temporary
-// prefix, then uses it to create a conda env with lfortran from conda-forge.
+// Downloads the self-contained Micromamba binary into a versioned prefix,
+// then uses it to create an env with lfortran from conda-forge.
 //
 // We avoid installing into $CONDA_PREFIX or any pre-existing conda environment
 // to prevent interference with other runner toolchains.
@@ -103625,20 +103643,21 @@ async function lfortran_debian_installDebian(inputs) {
     const version = resolveVersion(inputs, lfortran_debian_SUPPORTED_VERSIONS);
     info(`Installing LFortran ${version} on Linux (${inputs.arch})...`);
     const environment = lfortranEnvironment(inputs, version);
-    const miniforge = miniforgeInstaller(OS.Linux, inputs.arch);
+    const micromamba = micromambaInstaller(OS.Linux, inputs.arch);
     if (await isReusableLFortranEnvironment(environment, version)) {
         info(`Reusing LFortran ${version} from ${environment.envPrefix}.`);
     }
     else {
-        applyMiniforgeTimeoutEnv();
-        // Miniforge's own (libmamba) downloads can fail transiently on slow
-        // runners, so retry the whole installer download+install a few times.
+        applyMicromambaTimeoutEnv();
+        // Channel downloads can fail transiently on slow runners, so retry the
+        // whole micromamba download a few times.
         for (let attempt = 1; attempt <= 3; attempt++) {
             resetLFortranEnvironment(environment);
-            const tempDir = createInstallerTempDir();
-            const miniforgeInstaller = external_path_namespaceObject.posix.join(tempDir, "miniforge.sh");
             try {
-                info(`Downloading pinned Miniforge from ${miniforge.url} (attempt ${attempt.toString()}/3)...`);
+                info(`Downloading pinned Micromamba from ${micromamba.url} (attempt ${attempt.toString()}/3)...`);
+                external_fs_namespaceObject.mkdirSync(external_path_namespaceObject.dirname(environment.micromambaBinary), {
+                    recursive: true,
+                });
                 await exec_exec("curl", [
                     "-fsSL",
                     "--retry",
@@ -103647,16 +103666,11 @@ async function lfortran_debian_installDebian(inputs) {
                     "--retry-delay",
                     "15",
                     "-o",
-                    miniforgeInstaller,
-                    miniforge.url,
+                    environment.micromambaBinary,
+                    micromamba.url,
                 ]);
-                await verifySha256(miniforgeInstaller, miniforge.sha256);
-                await exec_exec("bash", [
-                    miniforgeInstaller,
-                    "-b",
-                    "-p",
-                    environment.miniforgePrefix,
-                ]);
+                await verifySha256(environment.micromambaBinary, micromamba.sha256);
+                await exec_exec("chmod", ["+x", environment.micromambaBinary]);
                 break;
             }
             catch (error) {
@@ -103664,24 +103678,23 @@ async function lfortran_debian_installDebian(inputs) {
                     throw error;
                 }
                 const delaySeconds = attempt * 15;
-                info(`Miniforge install failed (attempt ${attempt.toString()}/3): ${String(error)}. ` +
+                info(`Micromamba install failed (attempt ${attempt.toString()}/3): ${String(error)}. ` +
                     `Retrying in ${delaySeconds.toString()}s...`);
                 await new Promise((resolve) => setTimeout(resolve, delaySeconds * 1000));
             }
-            finally {
-                external_fs_namespaceObject.rmSync(tempDir, { recursive: true, force: true });
-            }
         }
-        await condaCreateWithRetry(environment.conda, [
+        await micromambaCreateWithRetry(environment.micromambaBinary, [
             "create",
             "-y",
             "-p",
             environment.envPrefix,
             "-c",
             "conda-forge",
+            "--override-channels",
             "--strict-channel-priority",
+            "--no-rc",
             `lfortran==${version}`,
-        ]);
+        ], environment.packageCacheDir);
     }
     if (!external_fs_namespaceObject.existsSync(environment.lfortran)) {
         throw new Error(`lfortran binary not found at expected path: ${environment.lfortran}`);
@@ -103771,18 +103784,19 @@ async function lfortran_darwin_installDarwin(inputs) {
     const version = resolveVersion(inputs, lfortran_darwin_SUPPORTED_VERSIONS);
     info(`Installing LFortran ${version} on macOS (${inputs.arch})...`);
     const environment = lfortranEnvironment(inputs, version);
-    const miniforge = miniforgeInstaller(OS.MacOS, inputs.arch);
+    const micromamba = micromambaInstaller(OS.MacOS, inputs.arch);
     if (await isReusableLFortranEnvironment(environment, version)) {
         info(`Reusing LFortran ${version} from ${environment.envPrefix}.`);
     }
     else {
-        applyMiniforgeTimeoutEnv();
+        applyMicromambaTimeoutEnv();
         for (let attempt = 1; attempt <= 3; attempt++) {
             resetLFortranEnvironment(environment);
-            const tempDir = createInstallerTempDir();
-            const miniforgeInstaller = external_path_namespaceObject.join(tempDir, "miniforge.sh");
             try {
-                info(`Downloading pinned Miniforge from ${miniforge.url} (attempt ${attempt.toString()}/3)...`);
+                info(`Downloading pinned Micromamba from ${micromamba.url} (attempt ${attempt.toString()}/3)...`);
+                external_fs_namespaceObject.mkdirSync(external_path_namespaceObject.dirname(environment.micromambaBinary), {
+                    recursive: true,
+                });
                 await exec_exec("curl", [
                     "-fsSL",
                     "--retry",
@@ -103791,16 +103805,11 @@ async function lfortran_darwin_installDarwin(inputs) {
                     "--retry-delay",
                     "15",
                     "-o",
-                    miniforgeInstaller,
-                    miniforge.url,
+                    environment.micromambaBinary,
+                    micromamba.url,
                 ]);
-                await verifySha256(miniforgeInstaller, miniforge.sha256);
-                await exec_exec("bash", [
-                    miniforgeInstaller,
-                    "-b",
-                    "-p",
-                    environment.miniforgePrefix,
-                ]);
+                await verifySha256(environment.micromambaBinary, micromamba.sha256);
+                await exec_exec("chmod", ["+x", environment.micromambaBinary]);
                 break;
             }
             catch (error) {
@@ -103808,24 +103817,23 @@ async function lfortran_darwin_installDarwin(inputs) {
                     throw error;
                 }
                 const delaySeconds = attempt * 15;
-                info(`Miniforge install failed (attempt ${attempt.toString()}/3): ${String(error)}. ` +
+                info(`Micromamba install failed (attempt ${attempt.toString()}/3): ${String(error)}. ` +
                     `Retrying in ${delaySeconds.toString()}s...`);
                 await new Promise((resolve) => setTimeout(resolve, delaySeconds * 1000));
             }
-            finally {
-                external_fs_namespaceObject.rmSync(tempDir, { recursive: true, force: true });
-            }
         }
-        await condaCreateWithRetry(environment.conda, [
+        await micromambaCreateWithRetry(environment.micromambaBinary, [
             "create",
             "-y",
             "-p",
             environment.envPrefix,
             "-c",
             "conda-forge",
+            "--override-channels",
             "--strict-channel-priority",
+            "--no-rc",
             `lfortran==${version}`,
-        ]);
+        ], environment.packageCacheDir);
     }
     if (!external_fs_namespaceObject.existsSync(environment.lfortran)) {
         throw new Error(`lfortran binary not found at expected path: ${environment.lfortran}`);
@@ -103867,7 +103875,7 @@ async function lfortran_darwin_installDarwin(inputs) {
         const error = e instanceof Error ? e.message : String(e);
         warning(`Could not determine SDKROOT via xcrun: ${error}`);
     }
-    const resolvedVersion = await lfortran_darwin_resolveInstalledVersion(environment.conda, environment.envPrefix);
+    const resolvedVersion = await lfortran_darwin_resolveInstalledVersion(environment);
     info(`LFortran ${resolvedVersion} installed successfully on macOS.`);
     const result = {
         version: resolvedVersion,
@@ -103878,9 +103886,10 @@ async function lfortran_darwin_installDarwin(inputs) {
     };
     return result;
 }
-async function lfortran_darwin_resolveInstalledVersion(condaBin, condaPrefix) {
+async function lfortran_darwin_resolveInstalledVersion(environment) {
     let output = "";
-    await exec_exec(condaBin, ["run", "-p", condaPrefix, "lfortran", "--version"], {
+    await exec_exec(environment.micromambaBinary, ["run", "-p", environment.envPrefix, "lfortran", "--version"], {
+        env: micromambaEnv(environment.packageCacheDir),
         listeners: {
             stdout: (data) => {
                 output += data.toString();
@@ -103906,10 +103915,10 @@ async function lfortran_darwin_resolveInstalledVersion(condaBin, condaPrefix) {
 // used as the default if no version was specified by the user.
 //
 // Native (conda-forge, default):
-//   x64 only — Miniforge pins no Windows ARM64 installer, so conda-forge
-//   lfortran is not available there. Conda-forge is the only source that
-//   provides current versioned lfortran binaries for Windows. The Miniforge
-//   installer is a native .exe that runs without MSYS2 or WSL.
+//   x64 only — conda-forge publishes no Windows ARM64 lfortran, so it is not
+//   available there. Conda-forge is the only source that provides current
+//   versioned lfortran binaries for Windows. Micromamba is a native .exe that
+//   runs without MSYS2 or WSL.
 //
 // UCRT64 / CLANG64 / CLANGARM64 (MSYS2/pacman, rolling release):
 //   UCRT64 and CLANG64 are x64, CLANGARM64 is the ARM64 subsystem. Version is
@@ -103949,36 +103958,37 @@ const lfortran_win32_SUPPORTED_VERSIONS = {
 async function lfortran_win32_installWin32(inputs) {
     switch (inputs.msystem) {
         case Msystem.Native:
-            return await installConda(inputs);
+            return await installMicromamba(inputs);
         case Msystem.UCRT64:
         case Msystem.Clang64:
         case Msystem.ClangArm64:
             return await lfortran_win32_installMSYS2(inputs);
     }
 }
-// Installs lfortran via Miniforge/conda-forge. This is the only install path
+// Installs lfortran via Micromamba/conda-forge. This is the only install path
 // on Windows x64; ARM64 goes through MSYS2 clangarm64.
 //
 // Conda's directory layout on Windows differs from Linux/macOS:
 //   lfortran.exe lives in <prefix>\ (the prefix root itself), not bin\.
 //   Scripts\ holds Python entry-point wrappers; Library\bin\ holds DLLs.
 //   All three need to be on PATH for the toolchain to work correctly.
-async function installConda(inputs) {
+async function installMicromamba(inputs) {
     const version = resolveWindowsVersion(inputs, lfortran_win32_SUPPORTED_VERSIONS);
     info(`Installing LFortran ${version} on Windows (${inputs.arch}) via conda-forge...`);
     const environment = lfortranEnvironment(inputs, version);
-    const miniforge = miniforgeInstaller(OS.Windows, inputs.arch);
+    const micromamba = micromambaInstaller(OS.Windows, inputs.arch);
     if (await isReusableLFortranEnvironment(environment, version)) {
         info(`Reusing LFortran ${version} from ${environment.envPrefix}.`);
     }
     else {
-        applyMiniforgeTimeoutEnv();
+        applyMicromambaTimeoutEnv();
         for (let attempt = 1; attempt <= 3; attempt++) {
             resetLFortranEnvironment(environment);
-            const tempDir = createInstallerTempDir();
-            const miniforgeInstaller = external_path_namespaceObject.win32.join(tempDir, "miniforge-install.exe");
             try {
-                info(`Downloading pinned Miniforge from ${miniforge.url} (attempt ${attempt.toString()}/3)...`);
+                info(`Downloading pinned Micromamba from ${micromamba.url} (attempt ${attempt.toString()}/3)...`);
+                external_fs_namespaceObject.mkdirSync(external_path_namespaceObject.win32.dirname(environment.micromambaBinary), {
+                    recursive: true,
+                });
                 await exec_exec("curl", [
                     "-fsSL",
                     "--retry",
@@ -103987,14 +103997,10 @@ async function installConda(inputs) {
                     "--retry-delay",
                     "15",
                     "-o",
-                    miniforgeInstaller,
-                    miniforge.url,
+                    environment.micromambaBinary,
+                    micromamba.url,
                 ]);
-                await verifySha256(miniforgeInstaller, miniforge.sha256);
-                await exec_exec(miniforgeInstaller, [
-                    "/S",
-                    `/D=${environment.miniforgePrefix}`,
-                ]);
+                await verifySha256(environment.micromambaBinary, micromamba.sha256);
                 break;
             }
             catch (error) {
@@ -104002,25 +104008,23 @@ async function installConda(inputs) {
                     throw error;
                 }
                 const delaySeconds = attempt * 15;
-                info(`Miniforge install failed (attempt ${attempt.toString()}/3): ${String(error)}. ` +
+                info(`Micromamba install failed (attempt ${attempt.toString()}/3): ${String(error)}. ` +
                     `Retrying in ${delaySeconds.toString()}s...`);
                 await new Promise((resolve) => setTimeout(resolve, delaySeconds * 1000));
             }
-            finally {
-                external_fs_namespaceObject.rmSync(tempDir, { recursive: true, force: true });
-            }
         }
-        await condaCreateWithRetry(environment.conda, [
+        await micromambaCreateWithRetry(environment.micromambaBinary, [
             "create",
             "-y",
             "-p",
             environment.envPrefix,
             "-c",
             "conda-forge",
-            "--solver=classic",
+            "--override-channels",
+            "--no-rc",
             `lfortran==${version}`,
             "lld",
-        ]);
+        ], environment.packageCacheDir);
     }
     if (!external_fs_namespaceObject.existsSync(environment.lfortran)) {
         throw new Error(`lfortran.exe not found at expected path: ${environment.lfortran}`);
@@ -104056,7 +104060,7 @@ async function installConda(inputs) {
     persistBinDirForBash(environment.binDir, "lfortran");
     exportVariable("LFORTRAN_OMP_LIB_DIR", external_path_namespaceObject.win32.join(environment.envPrefix, "Library", "lib"));
     const resolvedVersion = await lfortran_win32_resolveInstalledVersion(environment.lfortran);
-    info(`LFortran ${resolvedVersion} installed successfully on Windows (conda).`);
+    info(`LFortran ${resolvedVersion} installed successfully on Windows (micromamba).`);
     // The companion C/C++ compiler is the system `clang`/`clang++` on PATH,
     // matching the macOS/Linux lfortran installers. The `lfortran` conda-forge
     // package does not ship clang, but GitHub Windows runners provide LLVM on

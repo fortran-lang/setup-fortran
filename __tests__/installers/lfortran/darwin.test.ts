@@ -10,6 +10,7 @@ jest.mock("../../../src/verify_download");
 jest.mock("fs", () => ({
   ...jest.requireActual("fs"),
   existsSync: jest.fn(),
+  mkdirSync: jest.fn(),
 }));
 
 describe("installDarwin (LFortran)", () => {
@@ -39,7 +40,7 @@ describe("installDarwin (LFortran)", () => {
   ): Promise<number> => {
     if (args?.[0] === "create") environmentCreated = true;
     if (
-      commandLine.includes("conda") &&
+      commandLine.includes("micromamba") &&
       args?.[0] === "run" &&
       args?.[3] === "lfortran" &&
       args?.[4] === "--version"
@@ -63,7 +64,7 @@ describe("installDarwin (LFortran)", () => {
     mockedExec.mockImplementation(defaultExecImplementation);
   });
 
-  it("downloads and installs Miniforge", async () => {
+  it("downloads Micromamba", async () => {
     await installDarwin(baseInputs);
 
     expect(mockedExec).toHaveBeenCalledWith("curl", [
@@ -74,25 +75,23 @@ describe("installDarwin (LFortran)", () => {
       "--retry-delay",
       "15",
       "-o",
-      expect.stringContaining("miniforge.sh"),
-      expect.stringContaining("Miniforge3-26.3.2-2-MacOSX-x86_64.sh"),
+      expect.stringContaining("micromamba"),
+      expect.stringContaining("micromamba-osx-64"),
     ]);
-    expect(mockedExec).toHaveBeenCalledWith("bash", [
-      expect.stringContaining("miniforge.sh"),
-      "-b",
-      "-p",
-      expect.stringContaining("miniforge"),
+    expect(mockedExec).toHaveBeenCalledWith("chmod", [
+      "+x",
+      expect.stringContaining("micromamba"),
     ]);
   });
 
-  it("retries the Miniforge install after a transient failure", async () => {
+  it("retries the Micromamba download after a transient failure", async () => {
     jest.useFakeTimers();
     try {
-      let bashAttempts = 0;
+      let curlAttempts = 0;
       mockedExec.mockImplementation(async (commandLine, args, options) => {
-        if (commandLine === "bash") {
-          bashAttempts++;
-          if (bashAttempts === 1) {
+        if (commandLine === "curl") {
+          curlAttempts++;
+          if (curlAttempts === 1) {
             throw new Error("Resolving timed out after 30000 milliseconds");
           }
         }
@@ -103,23 +102,20 @@ describe("installDarwin (LFortran)", () => {
       await jest.advanceTimersByTimeAsync(15_000);
       await installation;
 
-      expect(bashAttempts).toBe(2);
-      expect(
-        mockedExec.mock.calls.filter(([command]) => command === "curl"),
-      ).toHaveLength(2);
+      expect(curlAttempts).toBe(2);
       expect(core.info).toHaveBeenCalledWith(
-        expect.stringContaining("Miniforge install failed (attempt 1/3)"),
+        expect.stringContaining("Micromamba install failed (attempt 1/3)"),
       );
     } finally {
       jest.useRealTimers();
     }
   });
 
-  it("installs lfortran via conda", async () => {
+  it("installs lfortran via micromamba", async () => {
     await installDarwin(baseInputs);
 
     expect(mockedExec).toHaveBeenCalledWith(
-      expect.stringContaining("conda"),
+      expect.stringContaining("micromamba"),
       expect.arrayContaining([
         "create",
         "-y",

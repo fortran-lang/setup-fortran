@@ -81,7 +81,7 @@ export async function installWin32(
     case Msystem.ClangArm64:
       throw new Error(
         `Clang/LLVM's clang-cl does not include gfortran and is not supported by this installer. ` +
-          `Please use the "native" msystem to install the latest gfortran via conda-forge, or ` +
+          `Please use the "native" msystem to install a pinned gfortran via Winlibs, or ` +
           `use MSYS2 with msystem "ucrt64" for a rolling-release version of gfortran.`,
       );
   }

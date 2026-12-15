@@ -5,13 +5,12 @@ import * as path from "path";
 import { Arch, OS, type InstallationResult } from "../../types";
 import { resolveVersion } from "../../resolve_version";
 import type { Inputs } from "../../types";
-import { miniforgeInstaller as resolveMiniforgeInstaller } from "../../miniforge";
+import { micromambaInstaller as resolveMicromambaInstaller } from "../../micromamba";
 import { verifySha256 } from "../../verify_download";
 import {
-  condaCreateWithRetry,
-  createInstallerTempDir,
+  micromambaCreateWithRetry,
   isReusableLFortranEnvironment,
-  applyMiniforgeTimeoutEnv,
+  applyMicromambaTimeoutEnv,
   lfortranEnvironment,
   resetLFortranEnvironment,
 } from "../../lfortran_environment";
@@ -56,8 +55,8 @@ export const SUPPORTED_VERSIONS = {
   ],
 } as const satisfies Record<Arch, readonly string[]>;
 
-// Downloads and installs a self-contained Miniforge installer into a temporary
-// prefix, then uses it to create a conda env with lfortran from conda-forge.
+// Downloads the self-contained Micromamba binary into a versioned prefix,
+// then uses it to create an env with lfortran from conda-forge.
 //
 // We avoid installing into $CONDA_PREFIX or any pre-existing conda environment
 // to prevent interference with other runner toolchains.
@@ -69,21 +68,22 @@ export async function installDebian(
   core.info(`Installing LFortran ${version} on Linux (${inputs.arch})...`);
 
   const environment = lfortranEnvironment(inputs, version);
-  const miniforge = resolveMiniforgeInstaller(OS.Linux, inputs.arch);
+  const micromamba = resolveMicromambaInstaller(OS.Linux, inputs.arch);
   if (await isReusableLFortranEnvironment(environment, version)) {
     core.info(`Reusing LFortran ${version} from ${environment.envPrefix}.`);
   } else {
-    applyMiniforgeTimeoutEnv();
-    // Miniforge's own (libmamba) downloads can fail transiently on slow
-    // runners, so retry the whole installer download+install a few times.
+    applyMicromambaTimeoutEnv();
+    // Channel downloads can fail transiently on slow runners, so retry the
+    // whole micromamba download a few times.
     for (let attempt = 1; attempt <= 3; attempt++) {
       resetLFortranEnvironment(environment);
-      const tempDir = createInstallerTempDir();
-      const miniforgeInstaller = path.posix.join(tempDir, "miniforge.sh");
       try {
         core.info(
-          `Downloading pinned Miniforge from ${miniforge.url} (attempt ${attempt.toString()}/3)...`,
+          `Downloading pinned Micromamba from ${micromamba.url} (attempt ${attempt.toString()}/3)...`,
         );
+        fs.mkdirSync(path.dirname(environment.micromambaBinary), {
+          recursive: true,
+        });
         await exec.exec("curl", [
           "-fsSL",
           "--retry",
@@ -92,16 +92,11 @@ export async function installDebian(
           "--retry-delay",
           "15",
           "-o",
-          miniforgeInstaller,
-          miniforge.url,
+          environment.micromambaBinary,
+          micromamba.url,
         ]);
-        await verifySha256(miniforgeInstaller, miniforge.sha256);
-        await exec.exec("bash", [
-          miniforgeInstaller,
-          "-b",
-          "-p",
-          environment.miniforgePrefix,
-        ]);
+        await verifySha256(environment.micromambaBinary, micromamba.sha256);
+        await exec.exec("chmod", ["+x", environment.micromambaBinary]);
         break;
       } catch (error) {
         if (attempt === 3) {
@@ -109,27 +104,31 @@ export async function installDebian(
         }
         const delaySeconds = attempt * 15;
         core.info(
-          `Miniforge install failed (attempt ${attempt.toString()}/3): ${String(error)}. ` +
+          `Micromamba install failed (attempt ${attempt.toString()}/3): ${String(error)}. ` +
             `Retrying in ${delaySeconds.toString()}s...`,
         );
         await new Promise((resolve) =>
           setTimeout(resolve, delaySeconds * 1000),
         );
-      } finally {
-        fs.rmSync(tempDir, { recursive: true, force: true });
       }
     }
 
-    await condaCreateWithRetry(environment.conda, [
-      "create",
-      "-y",
-      "-p",
-      environment.envPrefix,
-      "-c",
-      "conda-forge",
-      "--strict-channel-priority",
-      `lfortran==${version}`,
-    ]);
+    await micromambaCreateWithRetry(
+      environment.micromambaBinary,
+      [
+        "create",
+        "-y",
+        "-p",
+        environment.envPrefix,
+        "-c",
+        "conda-forge",
+        "--override-channels",
+        "--strict-channel-priority",
+        "--no-rc",
+        `lfortran==${version}`,
+      ],
+      environment.packageCacheDir,
+    );
   }
 
   if (!fs.existsSync(environment.lfortran)) {
