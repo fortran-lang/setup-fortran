@@ -118,7 +118,7 @@ export function applyMiniforgeTimeoutEnv(): void {
 export function createInstallerTempDir(): string {
   const runnerTemp = process.env.RUNNER_TEMP ?? os.tmpdir();
   fs.mkdirSync(runnerTemp, { recursive: true });
-  return fs.mkdtempSync(path.join(runnerTemp, "setup-fortran-lfortran-"));
+  return fs.mkdtempSync(path.join(runnerTemp, "setup-fortran-"));
 }
 
 // `conda create` fetches channel repodata and downloads packages over the

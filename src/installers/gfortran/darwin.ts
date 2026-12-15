@@ -1,12 +1,24 @@
 import * as core from "@actions/core";
 import * as exec from "@actions/exec";
+import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
-import { Arch, type InstallationResult } from "../../types";
+import { Arch, OS, type InstallationResult } from "../../types";
 import { resolveVersion } from "../../resolve_version";
 import type { Inputs } from "../../types";
+import { miniforgeInstaller } from "../../miniforge";
+import { verifySha256 } from "../../verify_download";
+import {
+  applyMiniforgeTimeoutEnv,
+  condaCreateWithRetry,
+  createInstallerTempDir,
+} from "../../lfortran_environment";
 
 // Make sure the versions are always in descending order. The first one will be
 // used as the default if no version was specified by the user.
+//
+// ARM64 via Homebrew; X64 (Intel) via conda-forge, because Homebrew no
+// longer bottles Intel macOS (brew installs would build from source).
 export const SUPPORTED_VERSIONS = {
   [Arch.X64]: ["16", "15", "14", "13", "12", "11"],
   [Arch.ARM64]: ["16", "15", "14", "13", "12", "11"],
@@ -16,6 +28,9 @@ export async function installDarwin(
   inputs: Inputs,
 ): Promise<InstallationResult> {
   const version = resolveVersion(inputs, SUPPORTED_VERSIONS);
+  if (inputs.arch === Arch.X64) {
+    return installCondaDarwin(version);
+  }
   core.info(
     `Installing GFortran ${version} on macOS (${inputs.arch}) via Homebrew...`,
   );
@@ -77,25 +92,7 @@ export async function installDarwin(
     existingDyldPath ? `${actualLibDir}:${existingDyldPath}` : actualLibDir,
   );
 
-  // Help ld find -lSystem on newer macOS versions
-  let sdkPath = "";
-  try {
-    await exec.exec("xcrun", ["--show-sdk-path"], {
-      listeners: {
-        stdout: (data: Buffer) => (sdkPath += data.toString().trim()),
-      },
-    });
-    if (sdkPath) {
-      core.exportVariable("SDKROOT", sdkPath);
-      core.exportVariable(
-        "LIBRARY_PATH",
-        [`${sdkPath}/usr/lib`, existingLibraryPath].filter(Boolean).join(":"),
-      );
-    }
-  } catch (e) {
-    const error = e instanceof Error ? e.message : String(e);
-    core.warning(`Could not determine SDKROOT path via xcrun. Err: ${error}`);
-  }
+  await exportSdkEnvironment(existingLibraryPath);
 
   const gccBinary = path.posix.join(binDir, `gcc-${version}`);
   const gxxBinary = path.posix.join(binDir, `g++-${version}`);
@@ -124,6 +121,201 @@ export async function installDarwin(
     cacheHit: false,
   };
   return result;
+}
+
+// Help ld find -lSystem on newer macOS versions
+async function exportSdkEnvironment(
+  existingLibraryPath: string,
+): Promise<void> {
+  let sdkPath = "";
+  try {
+    await exec.exec("xcrun", ["--show-sdk-path"], {
+      listeners: {
+        stdout: (data: Buffer) => (sdkPath += data.toString().trim()),
+      },
+    });
+    if (sdkPath) {
+      core.exportVariable("SDKROOT", sdkPath);
+      core.exportVariable(
+        "LIBRARY_PATH",
+        [`${sdkPath}/usr/lib`, existingLibraryPath].filter(Boolean).join(":"),
+      );
+    }
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    core.warning(`Could not determine SDKROOT path via xcrun. Err: ${error}`);
+  }
+}
+
+interface CondaEnvironment {
+  root: string;
+  miniforgePrefix: string;
+  conda: string;
+  envPrefix: string;
+  binDir: string;
+  libDir: string;
+}
+
+function condaEnvironment(version: string): CondaEnvironment {
+  const toolRoot =
+    process.env.RUNNER_TOOL_CACHE ??
+    path.posix.join(os.tmpdir(), "setup-fortran-tool-cache");
+  const root = path.posix.join(
+    toolRoot,
+    "setup-fortran",
+    "gfortran",
+    "darwin",
+    Arch.X64,
+    version,
+  );
+  const miniforgePrefix = path.posix.join(root, "miniforge");
+  const envPrefix = path.posix.join(root, "env");
+  return {
+    root,
+    miniforgePrefix,
+    conda: path.posix.join(miniforgePrefix, "bin", "conda"),
+    envPrefix,
+    binDir: path.posix.join(envPrefix, "bin"),
+    libDir: path.posix.join(envPrefix, "lib"),
+  };
+}
+
+function findClangPlusPlus(binDir: string): string | undefined {
+  if (fs.existsSync(path.posix.join(binDir, "clang++"))) return "clang++";
+  if (!fs.existsSync(binDir)) return undefined;
+  return fs.readdirSync(binDir).find((name) => /^clang\+\+-\d+$/.test(name));
+}
+
+async function isUsableEnvironment(
+  environment: CondaEnvironment,
+  fc: string,
+  version: string,
+): Promise<boolean> {
+  const { binDir } = environment;
+  if (
+    !fs.existsSync(environment.conda) ||
+    !fs.existsSync(fc) ||
+    !fs.existsSync(path.posix.join(binDir, "clang")) ||
+    findClangPlusPlus(binDir) === undefined
+  ) {
+    return false;
+  }
+  let output = "";
+  try {
+    const exitCode = await exec.exec(fc, ["--version"], {
+      ignoreReturnCode: true,
+      silent: true,
+      listeners: { stdout: (data: Buffer) => (output += data.toString()) },
+    });
+    if (exitCode !== 0) return false;
+  } catch {
+    return false;
+  }
+  // The env path is version-keyed, but a stale or hand-populated tool cache
+  // must not make us reuse a compiler of the wrong major.
+  return new RegExp(`\\b${version}\\.\\d`).test(output);
+}
+
+async function installCondaDarwin(
+  version: string,
+): Promise<InstallationResult> {
+  core.info(
+    `Installing GFortran ${version} on macOS (${Arch.X64}) via conda-forge...`,
+  );
+  const environment = condaEnvironment(version);
+  const { binDir } = environment;
+  const fc = path.posix.join(binDir, "gfortran");
+
+  if (await isUsableEnvironment(environment, fc, version)) {
+    core.info(`Reusing GFortran ${version} from ${environment.envPrefix}.`);
+  } else {
+    applyMiniforgeTimeoutEnv();
+    const miniforge = miniforgeInstaller(OS.MacOS, Arch.X64);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      if (fs.existsSync(environment.root)) {
+        fs.rmSync(environment.root, { recursive: true, force: true });
+      }
+      fs.mkdirSync(path.dirname(environment.root), { recursive: true });
+      const tempDir = createInstallerTempDir();
+      const installerPath = path.join(tempDir, "miniforge.sh");
+      try {
+        core.info(
+          `Downloading pinned Miniforge from ${miniforge.url} (attempt ${attempt.toString()}/3)...`,
+        );
+        await exec.exec("curl", [
+          "-fsSL",
+          "--retry",
+          "3",
+          "--retry-all-errors",
+          "--retry-delay",
+          "15",
+          "-o",
+          installerPath,
+          miniforge.url,
+        ]);
+        await verifySha256(installerPath, miniforge.sha256);
+        await exec.exec("bash", [
+          installerPath,
+          "-b",
+          "-p",
+          environment.miniforgePrefix,
+        ]);
+        break;
+      } catch (error) {
+        if (attempt === 3) throw error;
+        const delaySeconds = attempt * 15;
+        core.info(
+          `Miniforge install failed (attempt ${attempt.toString()}/3): ${String(error)}. Retrying in ${delaySeconds.toString()}s...`,
+        );
+        await new Promise((resolve) =>
+          setTimeout(resolve, delaySeconds * 1000),
+        );
+      } finally {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    }
+    await condaCreateWithRetry(environment.conda, [
+      "create",
+      "-y",
+      "-p",
+      environment.envPrefix,
+      "-c",
+      "conda-forge",
+      "--override-channels",
+      "--strict-channel-priority",
+      `gfortran=${version}`,
+    ]);
+  }
+
+  if (!fs.existsSync(fc)) {
+    throw new Error(`gfortran binary not found at expected path: ${fc}`);
+  }
+  const cc = path.posix.join(binDir, "clang");
+  if (!fs.existsSync(cc)) {
+    throw new Error(`C companion not found in ${binDir} (expected clang).`);
+  }
+  const clangPlusPlusName = findClangPlusPlus(binDir);
+  if (!clangPlusPlusName) {
+    throw new Error(`C++ companion not found in ${binDir} (expected clang++).`);
+  }
+  const cxx = path.posix.join(binDir, "clang++");
+  if (clangPlusPlusName !== "clang++") {
+    fs.symlinkSync(path.posix.join(binDir, clangPlusPlusName), cxx);
+  }
+
+  core.addPath(binDir);
+  const existingDyldPath = process.env.DYLD_FALLBACK_LIBRARY_PATH ?? "";
+  core.exportVariable(
+    "DYLD_FALLBACK_LIBRARY_PATH",
+    existingDyldPath
+      ? `${environment.libDir}:${existingDyldPath}`
+      : environment.libDir,
+  );
+  await exportSdkEnvironment(process.env.LIBRARY_PATH ?? "");
+
+  const resolvedVersion = await resolveInstalledVersion(fc);
+  core.info(`GFortran ${resolvedVersion} installed successfully on Darwin.`);
+  return { version: resolvedVersion, fc, cc, cxx, cacheHit: false };
 }
 
 async function brewInstallWithRetry(

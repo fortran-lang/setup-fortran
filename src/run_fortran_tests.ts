@@ -69,11 +69,22 @@ function getCppFlags(compiler: Compiler, isWindows: boolean): string[] {
   return [];
 }
 
-// Major version suffix of the companion C++ compiler basename ("g++-11" -> 11,
-// "g++" -> unknown). Unknown versions never cause a skip.
+// Major version of the companion C++ compiler: from the basename suffix
+// ("g++-11" -> 11), or for an unversioned driver from its symlink target
+// (the action links clang++ -> clang++-23). Unknown versions never cause a
+// skip.
 function companionMajor(cxxEnv: string | undefined): number {
   const match = /(\d+)$/.exec(path.basename(cxxEnv ?? ""));
-  return match ? parseInt(match[1], 10) : Number.POSITIVE_INFINITY;
+  if (match) return parseInt(match[1], 10);
+  if (cxxEnv) {
+    try {
+      const targetMatch = /(\d+)$/.exec(path.basename(fs.readlinkSync(cxxEnv)));
+      if (targetMatch) return parseInt(targetMatch[1], 10);
+    } catch {
+      // Not a symlink, or unreadable: treat the version as unknown.
+    }
+  }
+  return Number.POSITIVE_INFINITY;
 }
 
 // Parses the glibc version from `ldd --version` (e.g. "2.39"); returns
@@ -164,6 +175,15 @@ function getCxxLinkFlags(
   }
   switch (compiler) {
     case Compiler.GFortran:
+      // conda-forge gfortran on Intel macOS pairs with clang++ (libc++);
+      // Homebrew and Linux use GNU g++ (libstdc++).
+      if (
+        platform === OS.MacOS &&
+        path.basename(process.env.CXX ?? "").startsWith("clang")
+      ) {
+        return { flags: ["-lc++"] };
+      }
+      return { flags: ["-lstdc++"] };
     case Compiler.AOCC:
     case Compiler.ArmFlang:
       // GNU g++-style companions (brew g++ on macOS, g++ on Linux).

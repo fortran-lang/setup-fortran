@@ -98875,7 +98875,195 @@ async function resolveInstalledVersion(version) {
     return output.trim();
 }
 
+;// CONCATENATED MODULE: ./src/miniforge.ts
+
+const MINIFORGE_VERSION = "26.3.2-2";
+const INSTALLERS = {
+    [OS.Linux]: {
+        [Arch.X64]: {
+            filename: `Miniforge3-${MINIFORGE_VERSION}-Linux-x86_64.sh`,
+            sha256: "42260ffe3830fb953d5eee1bbb32229ff06aa7c3833c1ed7a9a0420a95685d94",
+        },
+        [Arch.ARM64]: {
+            filename: `Miniforge3-${MINIFORGE_VERSION}-Linux-aarch64.sh`,
+            sha256: "f4096a92482b30f04534cddb63d8bc929118318deffac71d90fb89dc52359d22",
+        },
+    },
+    [OS.MacOS]: {
+        [Arch.X64]: {
+            filename: `Miniforge3-${MINIFORGE_VERSION}-MacOSX-x86_64.sh`,
+            sha256: "a755192103de19bb2782685ac78820c2e00702e5f33e6e4f0a3bf3c214f45d69",
+        },
+        [Arch.ARM64]: {
+            filename: `Miniforge3-${MINIFORGE_VERSION}-MacOSX-arm64.sh`,
+            sha256: "2657d94152343cff7c06159ac9fc09624d7879fa9575c5a0a324c571c4df0ade",
+        },
+    },
+    [OS.Windows]: {
+        [Arch.X64]: {
+            filename: `Miniforge3-${MINIFORGE_VERSION}-Windows-x86_64.exe`,
+            sha256: "088884aafcbf2e3355671d4e9b227b0d1cfb278e3bbe74ba2ad213c553874d70",
+        },
+    },
+};
+function miniforgeInstaller(os, arch) {
+    const installer = INSTALLERS[os][arch];
+    if (!installer) {
+        throw new Error(`Miniforge ${MINIFORGE_VERSION} is unavailable for ${os} ${arch}.`);
+    }
+    return {
+        ...installer,
+        url: `https://github.com/conda-forge/miniforge/releases/download/${MINIFORGE_VERSION}/${installer.filename}`,
+    };
+}
+
+;// CONCATENATED MODULE: ./src/verify_download.ts
+
+
+
+const SHA256_PATTERN = /^[a-f0-9]{64}$/;
+async function computeSha256(filePath) {
+    const hash = external_crypto_namespaceObject.createHash("sha256");
+    const stream = external_fs_namespaceObject.createReadStream(filePath);
+    await new Promise((resolve, reject) => {
+        stream.on("data", (chunk) => hash.update(chunk));
+        stream.on("error", reject);
+        stream.on("end", resolve);
+    });
+    return hash.digest("hex");
+}
+async function verifySha256(filePath, expectedSha256) {
+    const expected = expectedSha256.toLowerCase();
+    if (!SHA256_PATTERN.test(expected)) {
+        throw new Error(`Invalid expected SHA-256 digest: ${expectedSha256}`);
+    }
+    const actual = await computeSha256(filePath);
+    if (actual !== expected) {
+        throw new Error(`SHA-256 verification failed for ${filePath}. Expected ${expected}, got ${actual}.`);
+    }
+}
+async function verifyIntelAuthenticode(installerPath) {
+    const script = [
+        "$signature = Get-AuthenticodeSignature -LiteralPath $env:SETUP_FORTRAN_INSTALLER",
+        "if ($signature.Status -ne 'Valid') { throw \"Invalid Authenticode signature: $($signature.Status)\" }",
+        "if ($signature.SignerCertificate.Subject -notmatch 'Intel Corporation') { throw \"Unexpected signer: $($signature.SignerCertificate.Subject)\" }",
+    ].join("; ");
+    await exec_exec("powershell", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], {
+        env: {
+            ...process.env,
+            SETUP_FORTRAN_INSTALLER: installerPath,
+        },
+    });
+}
+
+;// CONCATENATED MODULE: ./src/lfortran_environment.ts
+
+
+
+
+
+
+function lfortranEnvironment(inputs, version) {
+    const windows = inputs.os === OS.Windows;
+    const p = windows ? external_path_namespaceObject.win32 : external_path_namespaceObject.posix;
+    const toolRoot = process.env.RUNNER_TOOL_CACHE ??
+        external_path_namespaceObject.join(external_os_.tmpdir(), "setup-fortran-tool-cache");
+    const root = p.join(toolRoot, "setup-fortran", "lfortran", inputs.os, inputs.arch, version);
+    const miniforgePrefix = p.join(root, "miniforge");
+    const envPrefix = p.join(root, "env");
+    const binDir = windows
+        ? p.join(envPrefix, "Library", "bin")
+        : p.join(envPrefix, "bin");
+    return {
+        root,
+        miniforgePrefix,
+        conda: windows
+            ? p.join(miniforgePrefix, "Scripts", "conda.exe")
+            : p.join(miniforgePrefix, "bin", "conda"),
+        envPrefix,
+        binDir,
+        lfortran: p.join(binDir, windows ? "lfortran.exe" : "lfortran"),
+    };
+}
+async function isReusableLFortranEnvironment(environment, version) {
+    if (!external_fs_namespaceObject.existsSync(environment.conda) ||
+        !external_fs_namespaceObject.existsSync(environment.lfortran)) {
+        return false;
+    }
+    let output = "";
+    try {
+        const exitCode = await exec_exec(environment.conda, ["run", "-p", environment.envPrefix, "lfortran", "--version"], {
+            ignoreReturnCode: true,
+            silent: true,
+            listeners: {
+                stdout: (data) => {
+                    output += data.toString();
+                },
+            },
+        });
+        return exitCode === 0 && output.includes(version);
+    }
+    catch (error) {
+        info(`Could not validate existing LFortran ${version} environment: ${String(error)}`);
+        return false;
+    }
+}
+function resetLFortranEnvironment(environment) {
+    if (external_fs_namespaceObject.existsSync(environment.root)) {
+        info(`Removing stale or incomplete LFortran environment at ${environment.root}.`);
+        external_fs_namespaceObject.rmSync(environment.root, { recursive: true, force: true });
+    }
+    external_fs_namespaceObject.mkdirSync(external_path_namespaceObject.dirname(environment.root), { recursive: true });
+}
+// Make network operations more tolerant of slow/unstable runner networks.
+// The Miniforge installer bootstraps with micromamba, which only reads
+// MAMBA_* variables; the conda binary it installs reads CONDA_* variables
+// for the subsequent `conda create`. The default connect/resolve timeout is
+// too short on some GitHub-hosted runners (especially macOS), causing
+// intermittent "Resolving timed out after 30000 milliseconds" failures.
+// Mutating process.env (instead of passing an explicit env to exec) keeps
+// the exec call signatures unchanged for callers/tests.
+function applyMiniforgeTimeoutEnv() {
+    process.env.MAMBA_REMOTE_CONNECT_TIMEOUT_SECS ??= "120";
+    process.env.MAMBA_REMOTE_MAX_RETRIES ??= "5";
+    process.env.MAMBA_REMOTE_BACKOFF_FACTOR ??= "2";
+    process.env.MAMBA_NO_LOW_SPEED_LIMIT ??= "1";
+    process.env.CONDA_REMOTE_CONNECT_TIMEOUT_SECS ??= "120";
+    process.env.CONDA_REMOTE_READ_TIMEOUT_SECS ??= "300";
+    process.env.CONDA_REMOTE_MAX_RETRIES ??= "5";
+    process.env.CONDA_REMOTE_BACKOFF_FACTOR ??= "2";
+}
+function createInstallerTempDir() {
+    const runnerTemp = process.env.RUNNER_TEMP ?? external_os_.tmpdir();
+    external_fs_namespaceObject.mkdirSync(runnerTemp, { recursive: true });
+    return external_fs_namespaceObject.mkdtempSync(external_path_namespaceObject.join(runnerTemp, "setup-fortran-"));
+}
+// `conda create` fetches channel repodata and downloads packages over the
+// network, both of which can fail transiently (read timeouts, 5xx, rate
+// limits). Retrying the whole command is safe: conda reuses its package cache,
+// so a retry only re-fetches what actually failed.
+async function condaCreateWithRetry(condaBin, args, maxAttempts = 3) {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        const exitCode = await exec_exec(condaBin, args, {
+            ignoreReturnCode: true,
+        });
+        if (exitCode === 0)
+            return;
+        if (attempt === maxAttempts) {
+            throw new Error(`conda create failed after ${maxAttempts.toString()} attempts.`);
+        }
+        const delaySeconds = attempt * 15;
+        info(`conda create failed (attempt ${attempt.toString()}/${maxAttempts.toString()}), retrying in ${delaySeconds.toString()}s...`);
+        await new Promise((resolve) => setTimeout(resolve, delaySeconds * 1000));
+    }
+}
+
 ;// CONCATENATED MODULE: ./src/installers/gfortran/darwin.ts
+
+
+
+
+
 
 
 
@@ -98883,12 +99071,18 @@ async function resolveInstalledVersion(version) {
 
 // Make sure the versions are always in descending order. The first one will be
 // used as the default if no version was specified by the user.
+//
+// ARM64 via Homebrew; X64 (Intel) via conda-forge, because Homebrew no
+// longer bottles Intel macOS (brew installs would build from source).
 const darwin_SUPPORTED_VERSIONS = {
     [Arch.X64]: ["16", "15", "14", "13", "12", "11"],
     [Arch.ARM64]: ["16", "15", "14", "13", "12", "11"],
 };
 async function installDarwin(inputs) {
     const version = resolveVersion(inputs, darwin_SUPPORTED_VERSIONS);
+    if (inputs.arch === Arch.X64) {
+        return installCondaDarwin(version);
+    }
     info(`Installing GFortran ${version} on macOS (${inputs.arch}) via Homebrew...`);
     const formula = `gcc@${version}`;
     let listOutput = "";
@@ -98933,23 +99127,7 @@ async function installDarwin(inputs) {
     const gfortranBinary = external_path_namespaceObject.posix.join(binDir, `gfortran-${version}`);
     const existingDyldPath = process.env.DYLD_FALLBACK_LIBRARY_PATH ?? "";
     exportVariable("DYLD_FALLBACK_LIBRARY_PATH", existingDyldPath ? `${actualLibDir}:${existingDyldPath}` : actualLibDir);
-    // Help ld find -lSystem on newer macOS versions
-    let sdkPath = "";
-    try {
-        await exec_exec("xcrun", ["--show-sdk-path"], {
-            listeners: {
-                stdout: (data) => (sdkPath += data.toString().trim()),
-            },
-        });
-        if (sdkPath) {
-            exportVariable("SDKROOT", sdkPath);
-            exportVariable("LIBRARY_PATH", [`${sdkPath}/usr/lib`, existingLibraryPath].filter(Boolean).join(":"));
-        }
-    }
-    catch (e) {
-        const error = e instanceof Error ? e.message : String(e);
-        warning(`Could not determine SDKROOT path via xcrun. Err: ${error}`);
-    }
+    await exportSdkEnvironment(existingLibraryPath);
     const gccBinary = external_path_namespaceObject.posix.join(binDir, `gcc-${version}`);
     const gxxBinary = external_path_namespaceObject.posix.join(binDir, `g++-${version}`);
     // Homebrew's versioned `gcc@<version>` formulae only expose versioned
@@ -98975,6 +99153,160 @@ async function installDarwin(inputs) {
         cacheHit: false,
     };
     return result;
+}
+// Help ld find -lSystem on newer macOS versions
+async function exportSdkEnvironment(existingLibraryPath) {
+    let sdkPath = "";
+    try {
+        await exec_exec("xcrun", ["--show-sdk-path"], {
+            listeners: {
+                stdout: (data) => (sdkPath += data.toString().trim()),
+            },
+        });
+        if (sdkPath) {
+            exportVariable("SDKROOT", sdkPath);
+            exportVariable("LIBRARY_PATH", [`${sdkPath}/usr/lib`, existingLibraryPath].filter(Boolean).join(":"));
+        }
+    }
+    catch (e) {
+        const error = e instanceof Error ? e.message : String(e);
+        warning(`Could not determine SDKROOT path via xcrun. Err: ${error}`);
+    }
+}
+function condaEnvironment(version) {
+    const toolRoot = process.env.RUNNER_TOOL_CACHE ??
+        external_path_namespaceObject.posix.join(external_os_.tmpdir(), "setup-fortran-tool-cache");
+    const root = external_path_namespaceObject.posix.join(toolRoot, "setup-fortran", "gfortran", "darwin", Arch.X64, version);
+    const miniforgePrefix = external_path_namespaceObject.posix.join(root, "miniforge");
+    const envPrefix = external_path_namespaceObject.posix.join(root, "env");
+    return {
+        root,
+        miniforgePrefix,
+        conda: external_path_namespaceObject.posix.join(miniforgePrefix, "bin", "conda"),
+        envPrefix,
+        binDir: external_path_namespaceObject.posix.join(envPrefix, "bin"),
+        libDir: external_path_namespaceObject.posix.join(envPrefix, "lib"),
+    };
+}
+function findClangPlusPlus(binDir) {
+    if (external_fs_namespaceObject.existsSync(external_path_namespaceObject.posix.join(binDir, "clang++")))
+        return "clang++";
+    if (!external_fs_namespaceObject.existsSync(binDir))
+        return undefined;
+    return external_fs_namespaceObject.readdirSync(binDir).find((name) => /^clang\+\+-\d+$/.test(name));
+}
+async function isUsableEnvironment(environment, fc, version) {
+    const { binDir } = environment;
+    if (!external_fs_namespaceObject.existsSync(environment.conda) ||
+        !external_fs_namespaceObject.existsSync(fc) ||
+        !external_fs_namespaceObject.existsSync(external_path_namespaceObject.posix.join(binDir, "clang")) ||
+        findClangPlusPlus(binDir) === undefined) {
+        return false;
+    }
+    let output = "";
+    try {
+        const exitCode = await exec_exec(fc, ["--version"], {
+            ignoreReturnCode: true,
+            silent: true,
+            listeners: { stdout: (data) => (output += data.toString()) },
+        });
+        if (exitCode !== 0)
+            return false;
+    }
+    catch {
+        return false;
+    }
+    // The env path is version-keyed, but a stale or hand-populated tool cache
+    // must not make us reuse a compiler of the wrong major.
+    return new RegExp(`\\b${version}\\.\\d`).test(output);
+}
+async function installCondaDarwin(version) {
+    info(`Installing GFortran ${version} on macOS (${Arch.X64}) via conda-forge...`);
+    const environment = condaEnvironment(version);
+    const { binDir } = environment;
+    const fc = external_path_namespaceObject.posix.join(binDir, "gfortran");
+    if (await isUsableEnvironment(environment, fc, version)) {
+        info(`Reusing GFortran ${version} from ${environment.envPrefix}.`);
+    }
+    else {
+        applyMiniforgeTimeoutEnv();
+        const miniforge = miniforgeInstaller(OS.MacOS, Arch.X64);
+        for (let attempt = 1; attempt <= 3; attempt++) {
+            if (external_fs_namespaceObject.existsSync(environment.root)) {
+                external_fs_namespaceObject.rmSync(environment.root, { recursive: true, force: true });
+            }
+            external_fs_namespaceObject.mkdirSync(external_path_namespaceObject.dirname(environment.root), { recursive: true });
+            const tempDir = createInstallerTempDir();
+            const installerPath = external_path_namespaceObject.join(tempDir, "miniforge.sh");
+            try {
+                info(`Downloading pinned Miniforge from ${miniforge.url} (attempt ${attempt.toString()}/3)...`);
+                await exec_exec("curl", [
+                    "-fsSL",
+                    "--retry",
+                    "3",
+                    "--retry-all-errors",
+                    "--retry-delay",
+                    "15",
+                    "-o",
+                    installerPath,
+                    miniforge.url,
+                ]);
+                await verifySha256(installerPath, miniforge.sha256);
+                await exec_exec("bash", [
+                    installerPath,
+                    "-b",
+                    "-p",
+                    environment.miniforgePrefix,
+                ]);
+                break;
+            }
+            catch (error) {
+                if (attempt === 3)
+                    throw error;
+                const delaySeconds = attempt * 15;
+                info(`Miniforge install failed (attempt ${attempt.toString()}/3): ${String(error)}. Retrying in ${delaySeconds.toString()}s...`);
+                await new Promise((resolve) => setTimeout(resolve, delaySeconds * 1000));
+            }
+            finally {
+                external_fs_namespaceObject.rmSync(tempDir, { recursive: true, force: true });
+            }
+        }
+        await condaCreateWithRetry(environment.conda, [
+            "create",
+            "-y",
+            "-p",
+            environment.envPrefix,
+            "-c",
+            "conda-forge",
+            "--override-channels",
+            "--strict-channel-priority",
+            `gfortran=${version}`,
+        ]);
+    }
+    if (!external_fs_namespaceObject.existsSync(fc)) {
+        throw new Error(`gfortran binary not found at expected path: ${fc}`);
+    }
+    const cc = external_path_namespaceObject.posix.join(binDir, "clang");
+    if (!external_fs_namespaceObject.existsSync(cc)) {
+        throw new Error(`C companion not found in ${binDir} (expected clang).`);
+    }
+    const clangPlusPlusName = findClangPlusPlus(binDir);
+    if (!clangPlusPlusName) {
+        throw new Error(`C++ companion not found in ${binDir} (expected clang++).`);
+    }
+    const cxx = external_path_namespaceObject.posix.join(binDir, "clang++");
+    if (clangPlusPlusName !== "clang++") {
+        external_fs_namespaceObject.symlinkSync(external_path_namespaceObject.posix.join(binDir, clangPlusPlusName), cxx);
+    }
+    addPath(binDir);
+    const existingDyldPath = process.env.DYLD_FALLBACK_LIBRARY_PATH ?? "";
+    exportVariable("DYLD_FALLBACK_LIBRARY_PATH", existingDyldPath
+        ? `${environment.libDir}:${existingDyldPath}`
+        : environment.libDir);
+    await exportSdkEnvironment(process.env.LIBRARY_PATH ?? "");
+    const resolvedVersion = await darwin_resolveInstalledVersion(fc);
+    info(`GFortran ${resolvedVersion} installed successfully on Darwin.`);
+    return { version: resolvedVersion, fc, cc, cxx, cacheHit: false };
 }
 async function brewInstallWithRetry(formula, maxAttempts = 3) {
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -99877,45 +100209,6 @@ function msys2PkgName(msystem, pkg) {
         throw new Error(`No MSYS2 package prefix known for environment: ${msystem}`);
     }
     return `${prefix}-${pkg}`;
-}
-
-;// CONCATENATED MODULE: ./src/verify_download.ts
-
-
-
-const SHA256_PATTERN = /^[a-f0-9]{64}$/;
-async function computeSha256(filePath) {
-    const hash = external_crypto_namespaceObject.createHash("sha256");
-    const stream = external_fs_namespaceObject.createReadStream(filePath);
-    await new Promise((resolve, reject) => {
-        stream.on("data", (chunk) => hash.update(chunk));
-        stream.on("error", reject);
-        stream.on("end", resolve);
-    });
-    return hash.digest("hex");
-}
-async function verifySha256(filePath, expectedSha256) {
-    const expected = expectedSha256.toLowerCase();
-    if (!SHA256_PATTERN.test(expected)) {
-        throw new Error(`Invalid expected SHA-256 digest: ${expectedSha256}`);
-    }
-    const actual = await computeSha256(filePath);
-    if (actual !== expected) {
-        throw new Error(`SHA-256 verification failed for ${filePath}. Expected ${expected}, got ${actual}.`);
-    }
-}
-async function verifyIntelAuthenticode(installerPath) {
-    const script = [
-        "$signature = Get-AuthenticodeSignature -LiteralPath $env:SETUP_FORTRAN_INSTALLER",
-        "if ($signature.Status -ne 'Valid') { throw \"Invalid Authenticode signature: $($signature.Status)\" }",
-        "if ($signature.SignerCertificate.Subject -notmatch 'Intel Corporation') { throw \"Unexpected signer: $($signature.SignerCertificate.Subject)\" }",
-    ].join("; ");
-    await exec_exec("powershell", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], {
-        env: {
-            ...process.env,
-            SETUP_FORTRAN_INSTALLER: installerPath,
-        },
-    });
 }
 
 ;// CONCATENATED MODULE: ./src/installers/gfortran/win32.ts
@@ -103271,150 +103564,6 @@ async function installFlang(inputs) {
             return await flang_darwin_installDarwin(inputs);
         case OS.Windows:
             return await flang_win32_installWin32(inputs);
-    }
-}
-
-;// CONCATENATED MODULE: ./src/miniforge.ts
-
-const MINIFORGE_VERSION = "26.3.2-2";
-const INSTALLERS = {
-    [OS.Linux]: {
-        [Arch.X64]: {
-            filename: `Miniforge3-${MINIFORGE_VERSION}-Linux-x86_64.sh`,
-            sha256: "42260ffe3830fb953d5eee1bbb32229ff06aa7c3833c1ed7a9a0420a95685d94",
-        },
-        [Arch.ARM64]: {
-            filename: `Miniforge3-${MINIFORGE_VERSION}-Linux-aarch64.sh`,
-            sha256: "f4096a92482b30f04534cddb63d8bc929118318deffac71d90fb89dc52359d22",
-        },
-    },
-    [OS.MacOS]: {
-        [Arch.X64]: {
-            filename: `Miniforge3-${MINIFORGE_VERSION}-MacOSX-x86_64.sh`,
-            sha256: "a755192103de19bb2782685ac78820c2e00702e5f33e6e4f0a3bf3c214f45d69",
-        },
-        [Arch.ARM64]: {
-            filename: `Miniforge3-${MINIFORGE_VERSION}-MacOSX-arm64.sh`,
-            sha256: "2657d94152343cff7c06159ac9fc09624d7879fa9575c5a0a324c571c4df0ade",
-        },
-    },
-    [OS.Windows]: {
-        [Arch.X64]: {
-            filename: `Miniforge3-${MINIFORGE_VERSION}-Windows-x86_64.exe`,
-            sha256: "088884aafcbf2e3355671d4e9b227b0d1cfb278e3bbe74ba2ad213c553874d70",
-        },
-    },
-};
-function miniforgeInstaller(os, arch) {
-    const installer = INSTALLERS[os][arch];
-    if (!installer) {
-        throw new Error(`Miniforge ${MINIFORGE_VERSION} is unavailable for ${os} ${arch}.`);
-    }
-    return {
-        ...installer,
-        url: `https://github.com/conda-forge/miniforge/releases/download/${MINIFORGE_VERSION}/${installer.filename}`,
-    };
-}
-
-;// CONCATENATED MODULE: ./src/lfortran_environment.ts
-
-
-
-
-
-
-function lfortranEnvironment(inputs, version) {
-    const windows = inputs.os === OS.Windows;
-    const p = windows ? external_path_namespaceObject.win32 : external_path_namespaceObject.posix;
-    const toolRoot = process.env.RUNNER_TOOL_CACHE ??
-        external_path_namespaceObject.join(external_os_.tmpdir(), "setup-fortran-tool-cache");
-    const root = p.join(toolRoot, "setup-fortran", "lfortran", inputs.os, inputs.arch, version);
-    const miniforgePrefix = p.join(root, "miniforge");
-    const envPrefix = p.join(root, "env");
-    const binDir = windows
-        ? p.join(envPrefix, "Library", "bin")
-        : p.join(envPrefix, "bin");
-    return {
-        root,
-        miniforgePrefix,
-        conda: windows
-            ? p.join(miniforgePrefix, "Scripts", "conda.exe")
-            : p.join(miniforgePrefix, "bin", "conda"),
-        envPrefix,
-        binDir,
-        lfortran: p.join(binDir, windows ? "lfortran.exe" : "lfortran"),
-    };
-}
-async function isReusableLFortranEnvironment(environment, version) {
-    if (!external_fs_namespaceObject.existsSync(environment.conda) ||
-        !external_fs_namespaceObject.existsSync(environment.lfortran)) {
-        return false;
-    }
-    let output = "";
-    try {
-        const exitCode = await exec_exec(environment.conda, ["run", "-p", environment.envPrefix, "lfortran", "--version"], {
-            ignoreReturnCode: true,
-            silent: true,
-            listeners: {
-                stdout: (data) => {
-                    output += data.toString();
-                },
-            },
-        });
-        return exitCode === 0 && output.includes(version);
-    }
-    catch (error) {
-        info(`Could not validate existing LFortran ${version} environment: ${String(error)}`);
-        return false;
-    }
-}
-function resetLFortranEnvironment(environment) {
-    if (external_fs_namespaceObject.existsSync(environment.root)) {
-        info(`Removing stale or incomplete LFortran environment at ${environment.root}.`);
-        external_fs_namespaceObject.rmSync(environment.root, { recursive: true, force: true });
-    }
-    external_fs_namespaceObject.mkdirSync(external_path_namespaceObject.dirname(environment.root), { recursive: true });
-}
-// Make network operations more tolerant of slow/unstable runner networks.
-// The Miniforge installer bootstraps with micromamba, which only reads
-// MAMBA_* variables; the conda binary it installs reads CONDA_* variables
-// for the subsequent `conda create`. The default connect/resolve timeout is
-// too short on some GitHub-hosted runners (especially macOS), causing
-// intermittent "Resolving timed out after 30000 milliseconds" failures.
-// Mutating process.env (instead of passing an explicit env to exec) keeps
-// the exec call signatures unchanged for callers/tests.
-function applyMiniforgeTimeoutEnv() {
-    process.env.MAMBA_REMOTE_CONNECT_TIMEOUT_SECS ??= "120";
-    process.env.MAMBA_REMOTE_MAX_RETRIES ??= "5";
-    process.env.MAMBA_REMOTE_BACKOFF_FACTOR ??= "2";
-    process.env.MAMBA_NO_LOW_SPEED_LIMIT ??= "1";
-    process.env.CONDA_REMOTE_CONNECT_TIMEOUT_SECS ??= "120";
-    process.env.CONDA_REMOTE_READ_TIMEOUT_SECS ??= "300";
-    process.env.CONDA_REMOTE_MAX_RETRIES ??= "5";
-    process.env.CONDA_REMOTE_BACKOFF_FACTOR ??= "2";
-}
-function createInstallerTempDir() {
-    const runnerTemp = process.env.RUNNER_TEMP ?? external_os_.tmpdir();
-    external_fs_namespaceObject.mkdirSync(runnerTemp, { recursive: true });
-    return external_fs_namespaceObject.mkdtempSync(external_path_namespaceObject.join(runnerTemp, "setup-fortran-lfortran-"));
-}
-// `conda create` fetches channel repodata and downloads packages over the
-// network, both of which can fail transiently (read timeouts, 5xx, rate
-// limits). Retrying the whole command is safe: conda reuses its package cache,
-// so a retry only re-fetches what actually failed.
-async function condaCreateWithRetry(condaBin, args, maxAttempts = 3) {
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        const exitCode = await exec_exec(condaBin, args, {
-            ignoreReturnCode: true,
-        });
-        if (exitCode === 0)
-            return;
-        if (attempt === maxAttempts) {
-            throw new Error(`conda create failed after ${maxAttempts.toString()} attempts.`);
-        }
-        const delaySeconds = attempt * 15;
-        info(`conda create failed (attempt ${attempt.toString()}/${maxAttempts.toString()}), retrying in ${delaySeconds.toString()}s...`);
-        await new Promise((resolve) => setTimeout(resolve, delaySeconds * 1000));
     }
 }
 
