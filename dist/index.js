@@ -101124,7 +101124,7 @@ async function micromambaCreateWithRetry(micromambaBin, args, rootPrefix, maxAtt
 // ARM64 via Homebrew; X64 (Intel) via conda-forge, because Homebrew no
 // longer bottles Intel macOS (brew installs would build from source).
 const darwin_SUPPORTED_VERSIONS = {
-    [Arch.X64]: ["16", "15", "14", "13", "12", "11"],
+    [Arch.X64]: ["16", "15", "14", "13", "12", "11", "10", "9", "7"],
     [Arch.ARM64]: ["16", "15", "14", "13", "12", "11"],
 };
 async function installDarwin(inputs) {

@@ -61,6 +61,18 @@ jobs:
             toolchain: { compiler: gfortran, version: "8" }
           - image: windows-2022
             toolchain: { compiler: gfortran, version: "8" }
+          - image: macos-26-intel
+            toolchain: { compiler: gfortran, version: "10" }
+          - image: macos-15-intel
+            toolchain: { compiler: gfortran, version: "10" }
+          - image: macos-26-intel
+            toolchain: { compiler: gfortran, version: "9" }
+          - image: macos-15-intel
+            toolchain: { compiler: gfortran, version: "9" }
+          - image: macos-26-intel
+            toolchain: { compiler: gfortran, version: "7" }
+          - image: macos-15-intel
+            toolchain: { compiler: gfortran, version: "7" }
 
     steps:
       - uses: actions/checkout@v7

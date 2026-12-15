@@ -19,7 +19,7 @@ import {
 // ARM64 via Homebrew; X64 (Intel) via conda-forge, because Homebrew no
 // longer bottles Intel macOS (brew installs would build from source).
 export const SUPPORTED_VERSIONS = {
-  [Arch.X64]: ["16", "15", "14", "13", "12", "11"],
+  [Arch.X64]: ["16", "15", "14", "13", "12", "11", "10", "9", "7"],
   [Arch.ARM64]: ["16", "15", "14", "13", "12", "11"],
 } as const satisfies Record<Arch, readonly string[]>;
 
