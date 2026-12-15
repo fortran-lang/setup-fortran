@@ -49,6 +49,18 @@ jobs:
             toolchain: { compiler: gfortran, msystem: ucrt64 } # only latest version available from Pacman
           - image: windows-2022
             toolchain: { compiler: gfortran, msystem: ucrt64 } # only latest version available from Pacman
+          - image: windows-2025
+            toolchain: { compiler: gfortran, version: "10" }
+          - image: windows-2022
+            toolchain: { compiler: gfortran, version: "10" }
+          - image: windows-2025
+            toolchain: { compiler: gfortran, version: "9" }
+          - image: windows-2022
+            toolchain: { compiler: gfortran, version: "9" }
+          - image: windows-2025
+            toolchain: { compiler: gfortran, version: "8" }
+          - image: windows-2022
+            toolchain: { compiler: gfortran, version: "8" }
 
     steps:
       - uses: actions/checkout@v7

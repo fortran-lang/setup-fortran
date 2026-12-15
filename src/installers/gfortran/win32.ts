@@ -47,6 +47,24 @@ const GCC_RELEASES = [
     url: "https://github.com/brechtsanders/winlibs_mingw/releases/download/11.5.0posix-12.0.0-ucrt-r1/winlibs-x86_64-posix-seh-gcc-11.5.0-mingw-w64ucrt-12.0.0-r1.zip",
     sha256: "cee970ee45be022e79f5b3409c41e0a37b3bf45f17c00343cb31ae7b2874e501",
   },
+  // 8-10 are the last Winlibs x86_64 builds and use the MSVCRT runtime; 11+
+  // are UCRT. The zips are self-contained, so the older runtime is not a
+  // dependency on the runner image.
+  {
+    version: "10",
+    url: "https://github.com/brechtsanders/winlibs_mingw/releases/download/10.5.0-11.0.1-msvcrt-r2/winlibs-x86_64-posix-seh-gcc-10.5.0-mingw-w64msvcrt-11.0.1-r2.zip",
+    sha256: "edc1df26a9e36b5afca366f3358dd87f8cc752eaae46d7ea095a00164a9b3766",
+  },
+  {
+    version: "9",
+    url: "https://github.com/brechtsanders/winlibs_mingw/releases/download/9.5.0-10.0.0-msvcrt-r1/winlibs-x86_64-posix-seh-gcc-9.5.0-mingw-w64msvcrt-10.0.0-r1.zip",
+    sha256: "069e41d1e882abe7aaabf88a7e47639c4ca65dbeff12bc94bd9a8262cccb07c2",
+  },
+  {
+    version: "8",
+    url: "https://github.com/brechtsanders/winlibs_mingw/releases/download/8.5.0-9.0.0-r1/winlibs-x86_64-posix-seh-gcc-8.5.0-mingw-w64-9.0.0-r1.zip",
+    sha256: "82d419829ed03f9fb0ee70016c14caffa1ea03ef87e396775d8fe300649c3d6d",
+  },
 ] as const;
 
 export const SUPPORTED_VERSIONS = {
