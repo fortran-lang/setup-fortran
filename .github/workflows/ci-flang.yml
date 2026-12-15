@@ -85,6 +85,8 @@ jobs:
             toolchain: { compiler: flang, version: "19" }
           - image: windows-2025
             toolchain: { compiler: flang, version: "23" }
+          - image: windows-2022
+            toolchain: { compiler: flang, version: "23" }
           - image: windows-2025
             toolchain: { compiler: flang, version: "23.1.0" } # test that patch versions are accepted and resolved correctly
           - image: windows-2025
