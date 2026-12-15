@@ -28,6 +28,7 @@ import {
 //   - The binary is always named `lfortran` regardless of version.
 export const SUPPORTED_VERSIONS = {
   [Arch.X64]: [
+    "0.70.1",
     "0.70.0",
     "0.69.0",
     "0.68.0",
@@ -44,6 +45,7 @@ export const SUPPORTED_VERSIONS = {
     "0.57.0",
   ],
   [Arch.ARM64]: [
+    "0.70.1",
     "0.70.0",
     "0.69.0",
     "0.68.0",
