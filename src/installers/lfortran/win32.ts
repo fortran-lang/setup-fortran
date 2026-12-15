@@ -4,7 +4,7 @@ import * as path from "path";
 import * as fs from "fs";
 import {
   Arch,
-  LATEST,
+  ROLLING_RELEASE,
   Msystem,
   OS,
   type InstallationResult,
@@ -34,7 +34,7 @@ import { persistBinDirForBash } from "../../bash_env";
 //
 // UCRT64 / CLANG64 / CLANGARM64 (MSYS2/pacman, rolling release):
 //   UCRT64 and CLANG64 are x64, CLANGARM64 is the ARM64 subsystem. Version is
-//   always LATEST since pacman tracks the rolling release. The MSYS2 lfortran
+//   always ROLLING_RELEASE since pacman tracks the rolling release. The MSYS2 lfortran
 //   package tracks upstream closely; the ARM64 subsystem's frozen package
 //   database shipped 0.67.0-2 when it was probed (November 2026).
 export const SUPPORTED_VERSIONS = {
@@ -56,15 +56,15 @@ export const SUPPORTED_VERSIONS = {
       "0.58.0",
       "0.57.0",
     ],
-    [Msystem.UCRT64]: [LATEST],
-    [Msystem.Clang64]: [LATEST],
+    [Msystem.UCRT64]: [ROLLING_RELEASE],
+    [Msystem.Clang64]: [ROLLING_RELEASE],
     [Msystem.ClangArm64]: undefined,
   },
   [Arch.ARM64]: {
     [Msystem.Native]: undefined,
     [Msystem.UCRT64]: undefined,
     [Msystem.Clang64]: undefined,
-    [Msystem.ClangArm64]: [LATEST],
+    [Msystem.ClangArm64]: [ROLLING_RELEASE],
   },
 } as const satisfies Record<
   Arch,
@@ -225,9 +225,9 @@ async function installMicromamba(inputs: Inputs): Promise<InstallationResult> {
 // Installs lfortran via MSYS2 (rolling release).
 // The binary lives in C:\msys64\<msystem>\bin\lfortran.exe.
 async function installMSYS2(inputs: Inputs): Promise<InstallationResult> {
-  const version = resolveWindowsVersion(inputs, SUPPORTED_VERSIONS);
+  resolveWindowsVersion(inputs, SUPPORTED_VERSIONS);
   core.info(
-    `Installing LFortran ${version} on Windows (MSYS2/${inputs.msystem}, rolling release)...`,
+    `Installing LFortran on Windows (MSYS2/${inputs.msystem}, rolling release)...`,
   );
 
   const msysBin = path.win32.join("C:\\msys64", inputs.msystem, "bin");

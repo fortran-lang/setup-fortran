@@ -6,7 +6,14 @@ import {
   verifyAssetExists,
   stripTrailingPatchZero,
 } from "../src/resolve_version";
-import { Arch, Compiler, LATEST, OS, Msystem } from "../src/types";
+import {
+  Arch,
+  Compiler,
+  LATEST,
+  OS,
+  Msystem,
+  ROLLING_RELEASE,
+} from "../src/types";
 import type { Inputs } from "../src/types";
 import * as core from "@actions/core";
 
@@ -258,7 +265,7 @@ describe("resolveWindowsVersion", () => {
   const SUPPORTED_WIN = {
     [Arch.X64]: {
       [Msystem.Native]: ["14", "13"],
-      [Msystem.UCRT64]: ["latest"],
+      [Msystem.UCRT64]: [ROLLING_RELEASE],
     },
   };
 
@@ -273,10 +280,10 @@ describe("resolveWindowsVersion", () => {
     expect(result).toBe("13");
   });
 
-  it("returns latest for UCRT64 msystem", () => {
+  it("returns the rolling-release marker for UCRT64 msystem", () => {
     const inputs: Inputs = { ...winInputs, msystem: Msystem.UCRT64 };
     const result = resolveWindowsVersion(inputs, SUPPORTED_WIN as any);
-    expect(result).toBe("latest");
+    expect(result).toBe(ROLLING_RELEASE);
   });
 
   it("throws if version is not supported", () => {

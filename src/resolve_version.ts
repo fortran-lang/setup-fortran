@@ -1,5 +1,11 @@
 import * as core from "@actions/core";
-import { Compiler, LATEST, type Msystem, type Inputs } from "./types";
+import {
+  Compiler,
+  LATEST,
+  type Msystem,
+  type Inputs,
+  type RollingRelease,
+} from "./types";
 
 // ==========================================
 // Reusable Network Helper (Upgraded)
@@ -315,19 +321,25 @@ export function parseMajorOrPatch(input: string): {
 // Version ordering helpers
 // ==========================================
 
+// Spelled out instead of importing ROLLING_RELEASE: ncc emits that cross-module
+// import as an unassigned variable in the bundle (these ordering helpers are
+// only reached from tests), so comparing against the imported binding would
+// silently never match at runtime. The annotation keeps this in sync with
+// types.ts at compile time.
+const ROLLING_MARKER: RollingRelease = "rolling-release";
+
 /**
  * Numeric sort key for a version string. Releases are calendar-or-sequential
  * (e.g. "2026.1.2", "0.57.0", "16"), so each dot-separated segment is parsed
  * as an integer and compared left-to-right: `2026.1.1` outranks `2026.1`, and
  * `2021.10` outranks `2021.2`.
  *
- * `LATEST` represents the newest rolling release (Homebrew, pacman,
- * micromamba) and
- * therefore sorts above any concrete version; in a descending list it must
- * occupy the first (default) position.
+ * `ROLLING_RELEASE` represents a source with no pinned version (Homebrew,
+ * pacman, MSYS2) and therefore sorts above any concrete version; in a
+ * descending list it must occupy the first (default) position.
  */
 function versionSortKey(version: string): number[] {
-  if (version === LATEST) return [Number.POSITIVE_INFINITY];
+  if (version === ROLLING_MARKER) return [Number.POSITIVE_INFINITY];
   return version.split(".").map((segment) => {
     const n = parseInt(segment, 10);
     return Number.isNaN(n) ? 0 : n;
@@ -337,7 +349,7 @@ function versionSortKey(version: string): number[] {
 /**
  * Compares two version strings numerically. Returns a negative number when
  * `a` is older than `b`, a positive number when `a` is newer, and 0 when equal.
- * `LATEST` is treated as newer than any concrete version.
+ * `ROLLING_RELEASE` is treated as newer than any concrete version.
  */
 export function compareVersions(a: string, b: string): number {
   const ka = versionSortKey(a);
@@ -356,7 +368,7 @@ export function compareVersions(a: string, b: string): number {
  * than or equal to the next). This is the invariant that keeps
  * {@link resolveVersion}'s `latest` resolution correct: when no version is
  * supplied, `versions[0]` is installed, so the first entry must be the newest
- * release. `LATEST`, when present, is only valid as the leading entry.
+ * release. `ROLLING_RELEASE`, when present, is only valid as the leading entry.
  */
 export function isVersionListDescending(versions: readonly string[]): boolean {
   for (let i = 0; i < versions.length - 1; i++) {

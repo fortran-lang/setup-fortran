@@ -5,7 +5,7 @@ import * as fs from "fs";
 import * as tc from "@actions/tool-cache";
 import {
   Arch,
-  LATEST,
+  ROLLING_RELEASE,
   Msystem,
   type InstallationResult,
   type Inputs,
@@ -36,7 +36,7 @@ import { verifySha256 } from "../../verify_download";
 // CLANG64 / CLANGARM64 (MSYS2/pacman rolling release):
 //   CLANG64 is x64, CLANGARM64 is the ARM64 counterpart — MSYS2's ARM64 port
 //   only ships the clang toolchain, so it has no UCRT64/MINGW64 equivalents.
-//   Version is always LATEST since pacman tracks the rolling release.
+//   Version is always ROLLING_RELEASE since pacman tracks the rolling release.
 //   MSYS2 stopped building flang for UCRT64 with LLVM 23.
 //
 // Only major versions are listed for Native. Full patch versions (e.g. "23.1.0")
@@ -45,14 +45,14 @@ export const SUPPORTED_VERSIONS = {
   [Arch.X64]: {
     [Msystem.Native]: ["23", "22"],
     [Msystem.UCRT64]: undefined,
-    [Msystem.Clang64]: [LATEST],
+    [Msystem.Clang64]: [ROLLING_RELEASE],
     [Msystem.ClangArm64]: undefined,
   },
   [Arch.ARM64]: {
     [Msystem.Native]: ["23", "22", "21", "20"],
     [Msystem.UCRT64]: undefined,
     [Msystem.Clang64]: undefined,
-    [Msystem.ClangArm64]: [LATEST],
+    [Msystem.ClangArm64]: [ROLLING_RELEASE],
   },
 } as const satisfies Record<
   Arch,
@@ -222,8 +222,8 @@ export async function installWin32(
 
 async function installNative(inputs: Inputs): Promise<InstallationResult> {
   // resolveWindowsVersion handles patch versions internally via resolveVersion.
-  // Use its return value — not inputs.version — so that LATEST is expanded to
-  // the first supported version before parseMajorOrPatch sees it.
+  // Use its return value — not inputs.version — so that "latest" is expanded
+  // to the first supported version before parseMajorOrPatch sees it.
   const resolved = resolveWindowsVersion(inputs, SUPPORTED_VERSIONS, {
     matchMajorIfPatch: true,
   });
@@ -343,9 +343,9 @@ async function installNative(inputs: Inputs): Promise<InstallationResult> {
 }
 
 async function installMSYS2(inputs: Inputs): Promise<InstallationResult> {
-  const version = resolveWindowsVersion(inputs, SUPPORTED_VERSIONS);
+  resolveWindowsVersion(inputs, SUPPORTED_VERSIONS);
   core.info(
-    `Installing Flang ${version} on Windows (MSYS2/${inputs.msystem}, rolling release)...`,
+    `Installing Flang on Windows (MSYS2/${inputs.msystem}, rolling release)...`,
   );
 
   // The MSYS2 flang package only lists llvm-openmp as an optional dependency;

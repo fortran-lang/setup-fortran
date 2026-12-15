@@ -5,7 +5,7 @@ import * as path from "path";
 import * as tc from "@actions/tool-cache";
 import {
   Arch,
-  LATEST,
+  ROLLING_RELEASE,
   Msystem,
   type InstallationResult,
   type Inputs,
@@ -52,7 +52,7 @@ const GCC_RELEASES = [
 export const SUPPORTED_VERSIONS = {
   [Arch.X64]: {
     [Msystem.Native]: GCC_RELEASES.map((r) => r.version),
-    [Msystem.UCRT64]: [LATEST],
+    [Msystem.UCRT64]: [ROLLING_RELEASE],
     [Msystem.Clang64]: undefined,
     [Msystem.ClangArm64]: undefined,
   },

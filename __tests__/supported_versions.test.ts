@@ -4,14 +4,14 @@
  * `resolveVersion`/`resolveWindowsVersion` install `versions[0]` when the user
  * requests `"latest"`. That only resolves to the *newest* release when each
  * installer's SUPPORTED_VERSIONS list is kept in descending numeric order (with
- * the `LATEST` rolling-release marker leading, if present). The installer
+ * the `ROLLING_RELEASE` marker leading, if present). The installer
  * sources carry a manual comment asking for exactly this ordering — this test
  * makes it enforced instead of wishful thinking, so adding a new compiler
  * release without re-sorting the list fails CI rather than silently pointing
  * `latest` at a stale release.
  */
 
-import { Arch, LATEST, Msystem } from "../src/types";
+import { Arch, LATEST, ROLLING_RELEASE, Msystem } from "../src/types";
 import {
   compareVersions,
   isVersionListDescending,
@@ -62,8 +62,8 @@ interface VersionList {
  * are *not* ignored — they are harvested so the structural test can reject them
  * (an empty list is truthy, so `resolveVersion` would bypass its `!versions`
  * guard and then fail on `versions[0] === undefined` with a confusing error).
- * `LATEST` entries are kept as-is so the descending assertion also enforces
- * that they lead the list.
+ * `ROLLING_RELEASE` entries are kept as-is so the descending assertion also
+ * enforces that they lead the list.
  */
 function collectVersionLists(table: unknown, prefix: string): VersionList[] {
   const lists: VersionList[] = [];
@@ -106,9 +106,9 @@ const ALL_VERSION_LISTS = VERSION_TABLES.flatMap((entry) =>
 );
 
 describe("version ordering helpers", () => {
-  it("treats LATEST as newer than any concrete version", () => {
-    expect(compareVersions(LATEST, "999.0")).toBeGreaterThan(0);
-    expect(compareVersions("999.0", LATEST)).toBeLessThan(0);
+  it("treats ROLLING_RELEASE as newer than any concrete version", () => {
+    expect(compareVersions(ROLLING_RELEASE, "999.0")).toBeGreaterThan(0);
+    expect(compareVersions("999.0", ROLLING_RELEASE)).toBeLessThan(0);
   });
 
   it("ranks a longer segment sequence above its prefix (2026.1.1 > 2026.1)", () => {
@@ -128,15 +128,17 @@ describe("version ordering helpers", () => {
     );
   });
 
-  it("accepts a single version, an empty list, and a leading LATEST", () => {
+  it("accepts a single version, an empty list, and a leading ROLLING_RELEASE", () => {
     expect(isVersionListDescending(["16"])).toBe(true);
     expect(isVersionListDescending([])).toBe(true);
-    expect(isVersionListDescending([LATEST, "22", "21", "20"])).toBe(true);
+    expect(isVersionListDescending([ROLLING_RELEASE, "22", "21", "20"])).toBe(
+      true,
+    );
     expect(isVersionListDescending(["22", "21", "20"])).toBe(true);
   });
 
-  it("rejects a LATEST that is not the leading entry", () => {
-    expect(isVersionListDescending(["19", LATEST, "18"])).toBe(false);
+  it("rejects a ROLLING_RELEASE that is not the leading entry", () => {
+    expect(isVersionListDescending(["19", ROLLING_RELEASE, "18"])).toBe(false);
   });
 });
 
@@ -190,7 +192,7 @@ describe("supported version tables are ordered newest-first", () => {
 // leaf it comes from — so a supported release is never shipped untested. Two
 // guarantees:
 //
-//   1. Concrete versions: each non-`LATEST` token in a table *leaf* (a leaf is
+//   1. Concrete versions: each non-`ROLLING_RELEASE` token in a table *leaf* (a leaf is
 //      one `Record<Arch, ...>` cell, e.g. `lfortran/debian[arm64]`) must have
 //      a matching (image, toolchain) combination in its ci-<compiler>.yml
 //      matrix. Matching is leaf-aware three ways:
@@ -210,7 +212,7 @@ describe("supported version tables are ordered newest-first", () => {
 //      patch-resolution CI entries therefore do not count as gaps.
 //      A version tested only on the wrong OS/arch/msystem does NOT cover the
 //      leaf — this is what guards e.g. the ubuntu-arm `include:` entries.
-//   2. Rolling-only cells: a leaf list of exactly `[LATEST]` (the
+//   2. Rolling-only cells: a leaf list of exactly `[ROLLING_RELEASE]` (the
 //      present-only-for-latest platforms, e.g. Windows `ucrt64`, `clang64` and
 //      `clangarm64`) must have a matching no-`version` CI entry, on the same
 //      `msystem` when one is present.
@@ -351,7 +353,7 @@ function parseCiMatrix(compiler: string): CiMatrixInfo {
   };
 
   // A toolchain entry with no `version` (or version === "latest") pins the
-  // latest available release; record its `msystem` (if any) so [LATEST]-only
+  // latest available release; record its `msystem` (if any) so [ROLLING_RELEASE]-only
   // cells can be matched to the right Windows build.
   const visit = (image: string, entry: unknown): void => {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) return;
@@ -456,7 +458,7 @@ function versionFamilyCovered(token: string, ciVersions: Set<string>): boolean {
   return false;
 }
 
-// A `[LATEST]`-only cell is satisfied when CI has a no-`version` entry: on the
+// A `[ROLLING_RELEASE]`-only cell is satisfied when CI has a no-`version` entry: on the
 // same `msystem` when the cell declares one, or anywhere when it does not.
 function latestCellCovered(
   label: string,
@@ -495,7 +497,7 @@ describe("supported version tables are exercised by CI (Test B)", () => {
       const spec = leafSpec(list.label);
       const ci = parseCiMatrix(compiler);
       for (const token of list.versions) {
-        if (token === LATEST) continue;
+        if (token === ROLLING_RELEASE) continue;
         if (!ci.combos.some((c) => comboCoversLeaf(c, spec, token))) {
           uncovered.push({ where: list.label, compiler, token });
         }
@@ -514,9 +516,9 @@ describe("supported version tables are exercised by CI (Test B)", () => {
     }
   });
 
-  it("every [LATEST]-only table cell has a latest test in CI", () => {
+  it("every [ROLLING_RELEASE]-only table cell has a latest test in CI", () => {
     const onlyLatestLeaves = ALL_VERSION_LISTS.filter(
-      (l) => l.versions.length === 1 && l.versions[0] === LATEST,
+      (l) => l.versions.length === 1 && l.versions[0] === ROLLING_RELEASE,
     );
     const missing: Array<{ where: string; compiler: string }> = [];
     for (const list of onlyLatestLeaves) {
@@ -528,7 +530,7 @@ describe("supported version tables are exercised by CI (Test B)", () => {
     }
     if (missing.length > 0) {
       throw new Error(
-        "These [LATEST]-only cells have no latest test in CI:\n" +
+        "These [ROLLING_RELEASE]-only cells have no latest test in CI:\n" +
           missing
             .map((m) => `  - ${m.where} (compiler "${m.compiler}")`)
             .join("\n"),
@@ -570,10 +572,10 @@ describe("Test B coverage predicates detect gaps (negative cases)", () => {
     expect(versionFamilyCovered(token, new Set(ciVersions))).toBe(expected);
   });
 
-  // The headline negative the user described: a `[LATEST]`-only cell for one
+  // The headline negative the user described: a `[ROLLING_RELEASE]`-only cell for one
   // configuration (e.g. Windows ucrt64) while CI only ships a latest entry for
   // a *different* configuration (clang64) — or ships no latest entry at all.
-  it("flags a [LATEST]-only cell whose msystem has no latest CI entry", () => {
+  it("flags a [ROLLING_RELEASE]-only cell whose msystem has no latest CI entry", () => {
     // CI only ships a latest flang build for clang64, never ucrt64.
     const ci = { latestMsystrings: new Set(["clang64"]), hasLatest: true };
     expect(
@@ -608,7 +610,7 @@ describe("Test B coverage predicates detect gaps (negative cases)", () => {
     ).toBe(true);
   });
 
-  it("flags a [LATEST]-only cell when CI ships no latest entry at all", () => {
+  it("flags a [ROLLING_RELEASE]-only cell when CI ships no latest entry at all", () => {
     const ci = { latestMsystrings: new Set<string>(), hasLatest: false };
     expect(
       latestCellCovered(
@@ -627,7 +629,7 @@ describe("Test B coverage predicates detect gaps (negative cases)", () => {
     ).toBe(false);
   });
 
-  it("a msystem-less [LATEST] cell is satisfied by any latest CI entry", () => {
+  it("a msystem-less [ROLLING_RELEASE] cell is satisfied by any latest CI entry", () => {
     // Image-only includes (no msystem) only need the compiler to have a latest
     // build somewhere in CI.
     const ci = { latestMsystrings: new Set(["ucrt64"]), hasLatest: true };
@@ -784,7 +786,7 @@ describe("leaf-aware CI coverage building blocks (negative cases)", () => {
 //     on any platform column) is family-supported by the TS SUPPORTED_VERSIONS
 //     tables (the runtime source of truth, as in Test B) — and
 // (b) not be incomplete — every concrete version the tables actually support
-//     is advertised in the README, and a table carrying the `LATEST` marker has
+//     is advertised in the README, and a table carrying the `ROLLING_RELEASE` marker has
 //     a README "latest" row.
 // (b) is what catches a *deleted* README row for a still-supported release
 // (a deletion that (a) alone never detects, since removing an advert can only
@@ -793,7 +795,7 @@ describe("leaf-aware CI coverage building blocks (negative cases)", () => {
 // The README "latest" row itself is excluded from the concrete checks:
 // `version: "latest"` always resolves to `versions[0]` (Test A guarantees
 // newest-first ordering), and installers such as ifx represent the newest via a
-// resolved patch rather than the literal LATEST marker — so "latest" is
+// resolved patch rather than the literal ROLLING_RELEASE marker — so "latest" is
 // structurally always satisfiable and is only asserted via (b)'s marker check.
 //
 // Flang is handled identically to Test B (family match): the README lists flang
@@ -949,7 +951,7 @@ describe("README compatibility tables match SUPPORTED_VERSIONS (Test C)", () => 
     for (const compiler of README_COMPILERS) {
       const union = tableUnion(compiler);
       for (const token of union) {
-        if (token === LATEST) continue;
+        if (token === ROLLING_RELEASE) continue;
         if (
           !versionFamilyCovered(
             token,
@@ -959,7 +961,7 @@ describe("README compatibility tables match SUPPORTED_VERSIONS (Test C)", () => 
           unadvertised.push({ compiler, version: token });
         }
       }
-      if (union.has(LATEST) && !advertised[compiler]?.hasLatest) {
+      if (union.has(ROLLING_RELEASE) && !advertised[compiler]?.hasLatest) {
         unadvertised.push({ compiler, version: "latest" });
       }
     }
@@ -1037,7 +1039,7 @@ describe("README compatibility tables match SUPPORTED_VERSIONS (Test C)", () => 
     );
     // Parenthesised environment => that environment's versions.
     expect(columnVersions("gfortran", "windows-2025 (ucrt64)")).toEqual([
-      LATEST,
+      ROLLING_RELEASE,
     ]);
     // A platform nothing supports resolves to nothing, so a checkmark fails.
     expect(

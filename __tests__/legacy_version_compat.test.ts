@@ -1,5 +1,12 @@
 import { resolveVersion, resolveWindowsVersion } from "../src/resolve_version";
-import { Arch, Compiler, LATEST, OS, Msystem, type Inputs } from "../src/types";
+import {
+  Arch,
+  Compiler,
+  OS,
+  Msystem,
+  ROLLING_RELEASE,
+  type Inputs,
+} from "../src/types";
 
 jest.mock("@actions/core");
 
@@ -331,8 +338,8 @@ function winTable(
   return {
     [Arch.X64]: {
       [Msystem.Native]: versions,
-      [Msystem.UCRT64]: [LATEST],
-      [Msystem.Clang64]: [LATEST],
+      [Msystem.UCRT64]: [ROLLING_RELEASE],
+      [Msystem.Clang64]: [ROLLING_RELEASE],
       [Msystem.ClangArm64]: undefined,
     },
     [Arch.ARM64]: undefined,

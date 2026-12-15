@@ -2,7 +2,13 @@ import * as exec from "@actions/exec";
 import * as core from "@actions/core";
 import * as path from "path";
 import * as fs from "fs";
-import { Compiler, LATEST, OS, Msystem, type Latest } from "./types";
+import {
+  Compiler,
+  ROLLING_RELEASE,
+  OS,
+  Msystem,
+  type RollingRelease,
+} from "./types";
 import { MSYS2_ROOT } from "./setup_msys2";
 import {
   parseBundledClangMajor,
@@ -198,12 +204,15 @@ function getCxxLinkFlags(
         // CLANG64; clangarm64 gets its first run on windows-11-arm.
         return { flags: isMSYS2 ? ["-lstdc++"] : [] };
       }
-      if (platform === OS.MacOS && process.env.FLANG_VERSION !== LATEST) {
+      if (
+        platform === OS.MacOS &&
+        process.env.FLANG_VERSION !== ROLLING_RELEASE
+      ) {
         // The llvm.org tarballs ship libc++ headers that emit ODR ABI tags
         // their own dylib does not define, and their dylib set cannot be
         // linked through the Fortran driver with the new Apple linker
         // (reexport flattening breaks libc++abi initializer registration).
-        // The brew install (LATEST) links fine.
+        // The brew install (a rolling release) links fine.
         return {
           flags: [],
           skip: "llvm.org flang toolchains ship a C++ runtime that cannot be linked through the Fortran driver on macOS",
@@ -266,7 +275,7 @@ function getCxxLinkFlags(
 // historical log output of the runner.
 function notSupportedMessage(
   compiler: Compiler,
-  flangVersion: Latest | number | undefined,
+  flangVersion: RollingRelease | number | undefined,
 ): string {
   return `not supported by ${compiler} ${(flangVersion ?? "").toString()} on ${process.platform}`;
 }
@@ -285,7 +294,7 @@ interface TestContext {
   isLFortran: boolean;
   isUCRT64: boolean;
   isMSYS2: boolean;
-  flangVersion: Latest | number | undefined;
+  flangVersion: RollingRelease | number | undefined;
   bundledClangMajor: number | undefined;
   glibcVersion: number | undefined;
   nvcxxVersion: NvcxxVersion | undefined;
@@ -376,7 +385,7 @@ function buildTestManifest(): TestCase[] {
         const tooOldFlang =
           isFlang &&
           flangVersion !== undefined &&
-          flangVersion !== LATEST &&
+          flangVersion !== ROLLING_RELEASE &&
           flangVersion < 19;
         if (tooOldFlang) {
           return notSupportedMessage(compiler, flangVersion);
@@ -398,12 +407,13 @@ function buildTestManifest(): TestCase[] {
         flangVersion,
       }): string | undefined => {
         // lfortran does not implement OpenMP yet. For flang, pinned llvm.org
-        // tarballs on macOS don't provide a working OpenMP runtime (brew
-        // LATEST does); the MSYS2 installer ships llvm-openmp so Windows works.
+        // tarballs on macOS don't provide a working OpenMP runtime (brew's
+        // rolling release does); the MSYS2 installer ships llvm-openmp so
+        // Windows works.
         const unsupportedFlangOnDarwin =
           isDarwin &&
           !!flangVersion &&
-          flangVersion !== LATEST &&
+          flangVersion !== ROLLING_RELEASE &&
           flangVersion < 23;
         return isLFortran || (isFlang && unsupportedFlangOnDarwin)
           ? notSupportedMessage(compiler, flangVersion)
@@ -448,13 +458,13 @@ async function run(): Promise<void> {
 
     function parseFlangVersion(
       raw: string | undefined,
-    ): Latest | number | undefined {
+    ): RollingRelease | number | undefined {
       if (raw === undefined) return undefined;
-      if (raw === LATEST) return LATEST;
+      if (raw === ROLLING_RELEASE) return ROLLING_RELEASE;
       const n = parseInt(raw, 10);
       if (isNaN(n))
         throw new Error(
-          `Invalid FLANG_VERSION: "${raw}". Expected "latest" or an integer.`,
+          `Invalid FLANG_VERSION: "${raw}". Expected "rolling-release" or an integer.`,
         );
       return n;
     }

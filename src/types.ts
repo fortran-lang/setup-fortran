@@ -43,8 +43,14 @@ export interface Inputs {
   cache: boolean;
 }
 
+// Input sentinel: the user did not pin a version (or wrote "latest"). It
+// resolves to the first entry of the platform's supported-version list.
 export const LATEST = "latest" as const;
-export type Latest = typeof LATEST;
+
+// Table marker: the source is a rolling release (Homebrew, pacman, MSYS2), so
+// there is no version to pin. Only valid as the first entry of a list.
+export const ROLLING_RELEASE = "rolling-release" as const;
+export type RollingRelease = typeof ROLLING_RELEASE;
 
 export interface InstallationResult {
   version: string;

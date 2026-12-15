@@ -42286,7 +42286,12 @@ const Msystem = {
     Clang64: "clang64",
     ClangArm64: "clangarm64",
 };
+// Input sentinel: the user did not pin a version (or wrote "latest"). It
+// resolves to the first entry of the platform's supported-version list.
 const LATEST = "latest";
+// Table marker: the source is a rolling release (Homebrew, pacman, MSYS2), so
+// there is no version to pin. Only valid as the first entry of a list.
+const ROLLING_RELEASE = "rolling-release";
 
 ;// ./src/parse_inputs.ts
 
@@ -42416,7 +42421,6 @@ function parseInputs() {
 
 ;// ./src/resolve_version.ts
 /* unused harmony import specifier */ var core;
-/* unused harmony import specifier */ var resolve_version_LATEST;
 
 
 const MAX_GITHUB_RATE_LIMIT_WAIT_MS = 30_000;
@@ -42615,19 +42619,24 @@ function parseMajorOrPatch(input) {
 // ==========================================
 // Version ordering helpers
 // ==========================================
+// Spelled out instead of importing ROLLING_RELEASE: ncc emits that cross-module
+// import as an unassigned variable in the bundle (these ordering helpers are
+// only reached from tests), so comparing against the imported binding would
+// silently never match at runtime. The annotation keeps this in sync with
+// types.ts at compile time.
+const ROLLING_MARKER = "rolling-release";
 /**
  * Numeric sort key for a version string. Releases are calendar-or-sequential
  * (e.g. "2026.1.2", "0.57.0", "16"), so each dot-separated segment is parsed
  * as an integer and compared left-to-right: `2026.1.1` outranks `2026.1`, and
  * `2021.10` outranks `2021.2`.
  *
- * `LATEST` represents the newest rolling release (Homebrew, pacman,
- * micromamba) and
- * therefore sorts above any concrete version; in a descending list it must
- * occupy the first (default) position.
+ * `ROLLING_RELEASE` represents a source with no pinned version (Homebrew,
+ * pacman, MSYS2) and therefore sorts above any concrete version; in a
+ * descending list it must occupy the first (default) position.
  */
 function versionSortKey(version) {
-    if (version === resolve_version_LATEST)
+    if (version === ROLLING_MARKER)
         return [Number.POSITIVE_INFINITY];
     return version.split(".").map((segment) => {
         const n = parseInt(segment, 10);
@@ -42637,7 +42646,7 @@ function versionSortKey(version) {
 /**
  * Compares two version strings numerically. Returns a negative number when
  * `a` is older than `b`, a positive number when `a` is newer, and 0 when equal.
- * `LATEST` is treated as newer than any concrete version.
+ * `ROLLING_RELEASE` is treated as newer than any concrete version.
  */
 function compareVersions(a, b) {
     const ka = versionSortKey(a);
@@ -42656,7 +42665,7 @@ function compareVersions(a, b) {
  * than or equal to the next). This is the invariant that keeps
  * {@link resolveVersion}'s `latest` resolution correct: when no version is
  * supplied, `versions[0]` is installed, so the first entry must be the newest
- * release. `LATEST`, when present, is only valid as the leading entry.
+ * release. `ROLLING_RELEASE`, when present, is only valid as the leading entry.
  */
 function isVersionListDescending(versions) {
     for (let i = 0; i < versions.length - 1; i++) {
@@ -102306,7 +102315,7 @@ const GCC_RELEASES = [
 const win32_SUPPORTED_VERSIONS = {
     [Arch.X64]: {
         [Msystem.Native]: GCC_RELEASES.map((r) => r.version),
-        [Msystem.UCRT64]: [LATEST],
+        [Msystem.UCRT64]: [ROLLING_RELEASE],
         [Msystem.Clang64]: undefined,
         [Msystem.ClangArm64]: undefined,
     },
@@ -105066,20 +105075,20 @@ async function flang_debian_resolveInstalledVersion(fc) {
 // Make sure the versions are always in descending order. The first one will be
 // used as the default if no version was specified by the user.
 //
-// ARM64: LATEST (default) via Homebrew; concrete versions from LLVM GitHub
-// releases (macOS-ARM64 tarballs for 19-21).
+// ARM64: rolling release (default) via Homebrew; concrete versions from LLVM
+// GitHub releases (macOS-ARM64 tarballs for 19-21).
 //
-// X64 (Intel): concrete only, default "19". No LATEST: Homebrew no longer
+// X64 (Intel): concrete only, default "19". No rolling marker: Homebrew no longer
 // bottles Intel macOS (brew flang would build from source and time out),
 // and no macOS-X64 LLVM tarball >= 20 ships flang (20.x X64 builds exclude
 // the flang project; 21+ have no X64 asset; 22+ excludes flang on Darwin).
 // Only 19.x X64 tarballs ship flang-new. Do not add 20+ for X64 based on
 // asset existence alone; check the tag's release workflow built flang.
 //
-// LATEST is listed first on ARM64 so it is the default there.
+// ROLLING_RELEASE is listed first on ARM64 so it is the default there.
 const flang_darwin_SUPPORTED_VERSIONS = {
     [Arch.X64]: ["19"],
-    [Arch.ARM64]: [LATEST, "21", "20", "19"], // Only on macos-15+ runners
+    [Arch.ARM64]: [ROLLING_RELEASE, "21", "20", "19"], // Only on macos-15+ runners
 };
 // macOS asset suffix per arch in official LLVM GitHub releases.
 const MACOS_ASSET_SUFFIX = {
@@ -105090,7 +105099,7 @@ async function flang_darwin_installDarwin(inputs) {
     const resolved = resolveVersion(inputs, flang_darwin_SUPPORTED_VERSIONS, {
         matchMajorIfPatch: true,
     });
-    if (resolved === LATEST) {
+    if (resolved === ROLLING_RELEASE) {
         return await installBrew(inputs);
     }
     // User specified a major or full patch version — use GitHub releases.
@@ -105111,8 +105120,8 @@ async function flang_darwin_installDarwin(inputs) {
     return await installFromGitHub(inputs, major, patch, expectedSha256);
 }
 // Installs flang via Homebrew. The `flang` formula is unversioned and always
-// tracks the latest LLVM release. Any version input that resolved to LATEST
-// ends up here.
+// tracks the latest LLVM release. Any version input that resolved to the
+// rolling-release marker ends up here.
 async function installBrew(inputs) {
     info(`Installing Flang on macOS (${inputs.arch}) via Homebrew...`);
     info(`Note: the Homebrew flang formula is unversioned — the latest available ` +
@@ -105125,7 +105134,7 @@ async function installBrew(inputs) {
     const flangBin = resolveFlangBinary(binDir);
     info(`Using flang binary: ${flangBin}`);
     const llvmBinDir = external_path_namespaceObject.posix.join(brewPrefix, "opt", "llvm", "bin");
-    exportVariable("FLANG_VERSION", LATEST);
+    exportVariable("FLANG_VERSION", ROLLING_RELEASE);
     // libomp.dylib lives in the llvm formula's lib dir, not a standalone formula.
     const libDir = external_path_namespaceObject.posix.join(flangOptDir, "lib");
     const libompDir = external_path_namespaceObject.posix.join(brewPrefix, "opt", "llvm", "lib");
@@ -105333,7 +105342,7 @@ async function flang_darwin_resolveInstalledVersion(flangBin) {
 // CLANG64 / CLANGARM64 (MSYS2/pacman rolling release):
 //   CLANG64 is x64, CLANGARM64 is the ARM64 counterpart — MSYS2's ARM64 port
 //   only ships the clang toolchain, so it has no UCRT64/MINGW64 equivalents.
-//   Version is always LATEST since pacman tracks the rolling release.
+//   Version is always ROLLING_RELEASE since pacman tracks the rolling release.
 //   MSYS2 stopped building flang for UCRT64 with LLVM 23.
 //
 // Only major versions are listed for Native. Full patch versions (e.g. "23.1.0")
@@ -105342,14 +105351,14 @@ const flang_win32_SUPPORTED_VERSIONS = {
     [Arch.X64]: {
         [Msystem.Native]: ["23", "22"],
         [Msystem.UCRT64]: undefined,
-        [Msystem.Clang64]: [LATEST],
+        [Msystem.Clang64]: [ROLLING_RELEASE],
         [Msystem.ClangArm64]: undefined,
     },
     [Arch.ARM64]: {
         [Msystem.Native]: ["23", "22", "21", "20"],
         [Msystem.UCRT64]: undefined,
         [Msystem.Clang64]: undefined,
-        [Msystem.ClangArm64]: [LATEST],
+        [Msystem.ClangArm64]: [ROLLING_RELEASE],
     },
 };
 // Windows installer suffix per arch, as used in official LLVM GitHub releases.
@@ -105470,8 +105479,8 @@ async function flang_win32_installWin32(inputs) {
 }
 async function win32_installNative(inputs) {
     // resolveWindowsVersion handles patch versions internally via resolveVersion.
-    // Use its return value — not inputs.version — so that LATEST is expanded to
-    // the first supported version before parseMajorOrPatch sees it.
+    // Use its return value — not inputs.version — so that "latest" is expanded
+    // to the first supported version before parseMajorOrPatch sees it.
     const resolved = resolveWindowsVersion(inputs, flang_win32_SUPPORTED_VERSIONS, {
         matchMajorIfPatch: true,
     });
@@ -105543,8 +105552,8 @@ async function win32_installNative(inputs) {
     return result;
 }
 async function win32_installMSYS2(inputs) {
-    const version = resolveWindowsVersion(inputs, flang_win32_SUPPORTED_VERSIONS);
-    info(`Installing Flang ${version} on Windows (MSYS2/${inputs.msystem}, rolling release)...`);
+    resolveWindowsVersion(inputs, flang_win32_SUPPORTED_VERSIONS);
+    info(`Installing Flang on Windows (MSYS2/${inputs.msystem}, rolling release)...`);
     // The MSYS2 flang package only lists llvm-openmp as an optional dependency;
     // without it -fopenmp fails to link (omp_lib modules and libomp are missing).
     await setupMSYS2(inputs.msystem, ["flang", "llvm-openmp"]);
@@ -105952,7 +105961,7 @@ async function lfortran_darwin_resolveInstalledVersion(environment) {
 //
 // UCRT64 / CLANG64 / CLANGARM64 (MSYS2/pacman, rolling release):
 //   UCRT64 and CLANG64 are x64, CLANGARM64 is the ARM64 subsystem. Version is
-//   always LATEST since pacman tracks the rolling release. The MSYS2 lfortran
+//   always ROLLING_RELEASE since pacman tracks the rolling release. The MSYS2 lfortran
 //   package tracks upstream closely; the ARM64 subsystem's frozen package
 //   database shipped 0.67.0-2 when it was probed (November 2026).
 const lfortran_win32_SUPPORTED_VERSIONS = {
@@ -105974,15 +105983,15 @@ const lfortran_win32_SUPPORTED_VERSIONS = {
             "0.58.0",
             "0.57.0",
         ],
-        [Msystem.UCRT64]: [LATEST],
-        [Msystem.Clang64]: [LATEST],
+        [Msystem.UCRT64]: [ROLLING_RELEASE],
+        [Msystem.Clang64]: [ROLLING_RELEASE],
         [Msystem.ClangArm64]: undefined,
     },
     [Arch.ARM64]: {
         [Msystem.Native]: undefined,
         [Msystem.UCRT64]: undefined,
         [Msystem.Clang64]: undefined,
-        [Msystem.ClangArm64]: [LATEST],
+        [Msystem.ClangArm64]: [ROLLING_RELEASE],
     },
 };
 async function lfortran_win32_installWin32(inputs) {
@@ -106108,8 +106117,8 @@ async function installMicromamba(inputs) {
 // Installs lfortran via MSYS2 (rolling release).
 // The binary lives in C:\msys64\<msystem>\bin\lfortran.exe.
 async function lfortran_win32_installMSYS2(inputs) {
-    const version = resolveWindowsVersion(inputs, lfortran_win32_SUPPORTED_VERSIONS);
-    info(`Installing LFortran ${version} on Windows (MSYS2/${inputs.msystem}, rolling release)...`);
+    resolveWindowsVersion(inputs, lfortran_win32_SUPPORTED_VERSIONS);
+    info(`Installing LFortran on Windows (MSYS2/${inputs.msystem}, rolling release)...`);
     const msysBin = external_path_namespaceObject.win32.join("C:\\msys64", inputs.msystem, "bin");
     const lfortranExe = external_path_namespaceObject.win32.join(msysBin, "lfortran.exe");
     let resolvedVersion;

@@ -4,7 +4,7 @@ import * as path from "path";
 import * as fs from "fs";
 import * as os from "os";
 import * as tc from "@actions/tool-cache";
-import { Arch, LATEST, type InstallationResult } from "../../types";
+import { Arch, ROLLING_RELEASE, type InstallationResult } from "../../types";
 import {
   resolveVersion,
   parseMajorOrPatch,
@@ -17,20 +17,20 @@ import { verifySha256 } from "../../verify_download";
 // Make sure the versions are always in descending order. The first one will be
 // used as the default if no version was specified by the user.
 //
-// ARM64: LATEST (default) via Homebrew; concrete versions from LLVM GitHub
-// releases (macOS-ARM64 tarballs for 19-21).
+// ARM64: rolling release (default) via Homebrew; concrete versions from LLVM
+// GitHub releases (macOS-ARM64 tarballs for 19-21).
 //
-// X64 (Intel): concrete only, default "19". No LATEST: Homebrew no longer
+// X64 (Intel): concrete only, default "19". No rolling marker: Homebrew no longer
 // bottles Intel macOS (brew flang would build from source and time out),
 // and no macOS-X64 LLVM tarball >= 20 ships flang (20.x X64 builds exclude
 // the flang project; 21+ have no X64 asset; 22+ excludes flang on Darwin).
 // Only 19.x X64 tarballs ship flang-new. Do not add 20+ for X64 based on
 // asset existence alone; check the tag's release workflow built flang.
 //
-// LATEST is listed first on ARM64 so it is the default there.
+// ROLLING_RELEASE is listed first on ARM64 so it is the default there.
 export const SUPPORTED_VERSIONS = {
   [Arch.X64]: ["19"],
-  [Arch.ARM64]: [LATEST, "21", "20", "19"], // Only on macos-15+ runners
+  [Arch.ARM64]: [ROLLING_RELEASE, "21", "20", "19"], // Only on macos-15+ runners
 } as const satisfies Record<Arch, readonly string[]>;
 
 // macOS asset suffix per arch in official LLVM GitHub releases.
@@ -46,7 +46,7 @@ export async function installDarwin(
     matchMajorIfPatch: true,
   });
 
-  if (resolved === LATEST) {
+  if (resolved === ROLLING_RELEASE) {
     return await installBrew(inputs);
   }
 
@@ -78,8 +78,8 @@ export async function installDarwin(
 }
 
 // Installs flang via Homebrew. The `flang` formula is unversioned and always
-// tracks the latest LLVM release. Any version input that resolved to LATEST
-// ends up here.
+// tracks the latest LLVM release. Any version input that resolved to the
+// rolling-release marker ends up here.
 async function installBrew(inputs: Inputs): Promise<InstallationResult> {
   core.info(`Installing Flang on macOS (${inputs.arch}) via Homebrew...`);
   core.info(
@@ -99,7 +99,7 @@ async function installBrew(inputs: Inputs): Promise<InstallationResult> {
   core.info(`Using flang binary: ${flangBin}`);
 
   const llvmBinDir = path.posix.join(brewPrefix, "opt", "llvm", "bin");
-  core.exportVariable("FLANG_VERSION", LATEST);
+  core.exportVariable("FLANG_VERSION", ROLLING_RELEASE);
 
   // libomp.dylib lives in the llvm formula's lib dir, not a standalone formula.
   const libDir = path.posix.join(flangOptDir, "lib");
