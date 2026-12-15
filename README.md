@@ -17,7 +17,7 @@ Migrating from `v1` requires only a few changes:
 - On Windows, Intel Fortran now uses MSVC (`cl`) as its C/C++ companion compiler. Remove hardcoded `CC`/`CXX` settings or CMake compiler selections pointing to Intel's C/C++ drivers (`icx`, `icx-cl`, etc.), and use MSVC-compatible flags (e.g. `/W4` and `/WX` instead of `-Werror` and `-Werror-all`).
 - `ifx` configurations on macOS were previously redirected to `ifort`. This behavior is no longer supported; `ifx` on macOS will fail. Remove these configurations from your workflow matrices.
 - In 2022, oneAPI release numbers differed from compiler version numbers. For example, oneAPI `2022.1` on Windows installed `ifx` version `2022.2.0`. Compiler versions are now used consistently, so `2022.1` is no longer listed as a supported version. Use `2022.2.0` instead.
-- The legacy compiler names `gcc`, `intel`, `intel-classic`, and `nvidia-hpc` remain supported as compatibility aliases. Migrating to the canonical names is recommended.
+- The legacy compiler names `gcc`, `intel`, `intel-classic`, and `nvidia-hpc` are now deprecated aliases for `gfortran`, `ifx`, `ifort`, and `nvfortran`, respectively. They still work, but migrating to the canonical names is recommended.
 
 ## Usage
 
@@ -33,17 +33,11 @@ Migrating from `v1` requires only a few changes:
 | Input                | Description                                                                                                                                                    | Default    |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | `compiler`           | Compiler to install (`gfortran`, `ifx`, `ifort`, `nvfortran`, `aocc`, `lfortran`, `flang`, `armflang`)                                                         | `gfortran` |
-| `version`            | Compiler version to install. Enclose the version string in quotation marks (e.g. `"2026.1.1"` or `"0.64.0"`)                                                   | `latest`   |
+| `version`            | Compiler version to install. Enclose the version string in quotation marks (e.g. `"2026.1.1"` or `"0.70.1"`). `latest` resolves per compiler and platform; see the notes below the support tables. | `latest`   |
 | `msystem`            | Windows toolchain environment (`native`, `ucrt64`, `clang64`, `clangarm64`)                                                                                    | `native`   |
 | `cleanup-disk`       | Free up disk space by removing large pre-installed toolkits during `nvfortran` setup (`true`, `false`)                                                         | `false`    |
 | `update-environment` | Whether to export toolchain environment variables (`FC`, `CC`, `CXX`, `FPM_*`, `F77`, `F90`, `FORTRAN_COMPILER`) into the runner environment (`true`, `false`) | `true`     |
 | `cache`              | Restore and save the installation with the GitHub Actions cache (`true`, `false`); no effect for `flang`, `lfortran`, and `gfortran` on macOS and Windows      | `true`     |
-
-For compatibility with `fortran-lang/setup-fortran`, the legacy names `gcc`,
-`intel`, `intel-classic`, and `nvidia-hpc` are accepted as aliases for
-`gfortran`, `ifx`, `ifort`, and `nvfortran`, respectively. Aliases do not
-change based on platform; for example, `intel` always resolves to `ifx`.
-Use of the canonical names is recommended.
 
 ## Compiler Support
 
