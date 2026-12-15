@@ -326,7 +326,7 @@ jobs:
           "$FC" --version
 
   cache-gfortran-save:
-    name: cache save (gfortran 11, ubuntu-24.04)
+    name: cache save (gfortran, ubuntu-24.04)
     needs: [validation]
     runs-on: ubuntu-24.04
     if: github.actor != 'dependabot[bot]'
@@ -337,7 +337,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install gfortran 11
+      - name: Install gfortran
         id: setup
         uses: ./
         with:
@@ -357,7 +357,7 @@ jobs:
           fi
 
   cache-gfortran-restore:
-    name: cache restore (gfortran 11, ubuntu-24.04)
+    name: cache restore (gfortran, ubuntu-24.04)
     needs: [cache-gfortran-save]
     runs-on: ubuntu-24.04
     if: github.actor != 'dependabot[bot]'
@@ -366,7 +366,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install gfortran 11
+      - name: Install gfortran
         id: setup
         uses: ./
         with:
