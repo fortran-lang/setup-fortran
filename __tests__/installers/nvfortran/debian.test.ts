@@ -681,6 +681,11 @@ describe("installDebian nvfortran", () => {
         ["-W", "libnl-route-3-200", "libnl-3-200"],
         expect.anything(),
       );
+      expect(mockedExec).toHaveBeenCalledWith(
+        "dpkg",
+        ["--print-architecture"],
+        expect.anything(),
+      );
     });
 
     it("rejects versions without a package mapping", async () => {

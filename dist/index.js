@@ -104426,6 +104426,12 @@ async function refreshFullAptIndex() {
     try {
         await exec("sudo", ["rm", "-rf", "/var/lib/apt/lists"]);
         await exec("sudo", ["mkdir", "-p", "/var/lib/apt/lists/partial"]);
+        await exec("sudo", [
+            "rm",
+            "-f",
+            "/var/cache/apt/pkgcache.bin",
+            "/var/cache/apt/srcpkgcache.bin",
+        ]);
         await execWithRetry("sudo", [
             "timeout",
             "--signal=TERM",
@@ -104724,6 +104730,16 @@ async function installDebianNg(inputs) {
         info(dependencyOutput.trim());
         await exec("apt-cache", ["policy", "libnl-route-3-200", "libnl-3-200"], { ignoreReturnCode: true });
         await exec("dpkg-query", ["-W", "libnl-route-3-200", "libnl-3-200"], {
+            ignoreReturnCode: true,
+        });
+        await exec("bash", ["-c", "ls -la /var/lib/apt/lists | head -20"], {
+            ignoreReturnCode: true,
+        });
+        await exec("bash", [
+            "-c",
+            "apt-config dump | grep -iE 'Dir::State|Architectures|IndexTargets' | head -30",
+        ], { ignoreReturnCode: true });
+        await exec("dpkg", ["--print-architecture"], {
             ignoreReturnCode: true,
         });
         throw new Error(`Could not install libnl-route-3-200/libnl-3-200 (exit code ${dependencyExitCode.toString()}).`);

@@ -228,6 +228,12 @@ async function refreshFullAptIndex(): Promise<void> {
   try {
     await exec.exec("sudo", ["rm", "-rf", "/var/lib/apt/lists"]);
     await exec.exec("sudo", ["mkdir", "-p", "/var/lib/apt/lists/partial"]);
+    await exec.exec("sudo", [
+      "rm",
+      "-f",
+      "/var/cache/apt/pkgcache.bin",
+      "/var/cache/apt/srcpkgcache.bin",
+    ]);
     await execWithRetry(
       "sudo",
       [
@@ -642,6 +648,20 @@ export async function installDebianNg(
       { ignoreReturnCode: true },
     );
     await exec.exec("dpkg-query", ["-W", "libnl-route-3-200", "libnl-3-200"], {
+      ignoreReturnCode: true,
+    });
+    await exec.exec("bash", ["-c", "ls -la /var/lib/apt/lists | head -20"], {
+      ignoreReturnCode: true,
+    });
+    await exec.exec(
+      "bash",
+      [
+        "-c",
+        "apt-config dump | grep -iE 'Dir::State|Architectures|IndexTargets' | head -30",
+      ],
+      { ignoreReturnCode: true },
+    );
+    await exec.exec("dpkg", ["--print-architecture"], {
       ignoreReturnCode: true,
     });
     throw new Error(
