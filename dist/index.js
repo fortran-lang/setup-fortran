@@ -100749,6 +100749,19 @@ async function installLinuxBrew(inputs, version) {
     info(`Installing GFortran ${version} on Linux (${inputs.arch}) via Linuxbrew...`);
     const brew = external_path_namespaceObject.posix.join(LINUXBREW_PREFIX, "bin", "brew");
     addPath(external_path_namespaceObject.posix.join(LINUXBREW_PREFIX, "bin"));
+    // The runner image's Homebrew can lag behind the formulae: releases before
+    // cb38f8f6 (2026-12-07) generate a specs file that GCC < 11 rejects (see
+    // repairMalformedGccSpecs). Best effort - a failed update must not prevent
+    // the install attempt.
+    if (parseInt(version, 10) < 11) {
+        const updateExitCode = await exec(brew, ["update"], {
+            ignoreReturnCode: true,
+            env: linuxBrewEnv(),
+        });
+        if (updateExitCode !== 0) {
+            info("brew update failed; continuing with the installed Homebrew.");
+        }
+    }
     await brewInstallWithRetry(brew, `gcc@${version}`);
     if (parseInt(version, 10) >= 15) {
         // GCC 15+ needs a newer assembler than the runner's system binutils.
@@ -100761,6 +100774,7 @@ async function installLinuxBrew(inputs, version) {
     const fc = external_path_namespaceObject.posix.join(binDir, `gfortran-${version}`);
     const cc = external_path_namespaceObject.posix.join(binDir, `gcc-${version}`);
     const cxx = external_path_namespaceObject.posix.join(binDir, `g++-${version}`);
+    await repairMalformedGccSpecs(cc, external_path_namespaceObject.posix.join(brewPrefixDir, "lib", "gcc", version));
     // A build dependency may have linked an unversioned driver from another GCC;
     // point the unversioned names at the version the user asked for.
     for (const [driver, target] of [
@@ -100773,6 +100787,51 @@ async function installLinuxBrew(inputs, version) {
     const resolvedVersion = await resolveBrewVersion(fc);
     info(`GFortran ${resolvedVersion} installed successfully via Linuxbrew.`);
     return { version: resolvedVersion, fc, cc, cxx, cacheHit: false };
+}
+async function probeCompiler(binary) {
+    let output = "";
+    const exitCode = await exec(binary, ["--version"], {
+        ignoreReturnCode: true,
+        silent: true,
+        listeners: {
+            stdout: (data) => (output += data.toString()),
+            stderr: (data) => (output += data.toString()),
+        },
+    });
+    return { exitCode, output };
+}
+// Homebrew's GCC post-install writes a specs file next to libgcc. Releases
+// before cb38f8f6 (2026-12-07) ended it with two blank lines for GCC < 11,
+// which GCC reads as a nameless spec and rejects with "specs file malformed".
+// Trim those lines first so Homebrew's include/lib/rpath stanzas survive, and
+// fall back to removing the file (GCC's built-in specs) if it is malformed for
+// another reason.
+async function repairMalformedGccSpecs(cc, specsDir) {
+    const probe = await probeCompiler(cc);
+    if (probe.exitCode === 0)
+        return;
+    if (!/specs file malformed/i.test(probe.output)) {
+        throw new Error(`gcc driver ${cc} failed: ${probe.output.trim()}`);
+    }
+    const specs = external_path_namespaceObject.posix.join(specsDir, "specs");
+    if (external_fs_namespaceObject.existsSync(specs)) {
+        const content = external_fs_namespaceObject.readFileSync(specs, "utf8");
+        const trimmed = `${content.trimEnd()}\n`;
+        if (trimmed !== content) {
+            info(`Trimming trailing blank lines from ${specs}...`);
+            external_fs_namespaceObject.writeFileSync(specs, trimmed);
+            const trimmedProbe = await probeCompiler(cc);
+            if (trimmedProbe.exitCode === 0)
+                return;
+        }
+    }
+    info(`Removing malformed Homebrew specs file ${specs}...`);
+    external_fs_namespaceObject.rmSync(specs, { force: true });
+    external_fs_namespaceObject.rmSync(`${specs}.orig`, { force: true });
+    const repaired = await probeCompiler(cc);
+    if (repaired.exitCode !== 0) {
+        throw new Error(`gcc driver ${cc} still fails after removing the specs file: ${repaired.output.trim()}`);
+    }
 }
 async function brewInstallWithRetry(brew, formula, maxAttempts = 3) {
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {

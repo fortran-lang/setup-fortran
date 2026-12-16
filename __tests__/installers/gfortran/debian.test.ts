@@ -1166,6 +1166,12 @@ describe("GFortran Debian Installer", () => {
         osVersion: "24.04",
       });
 
+      // Only GCC < 11 needs the updated Homebrew specs generation.
+      expect(mockedExec).not.toHaveBeenCalledWith(
+        brew,
+        ["update"],
+        expect.anything(),
+      );
       expect(mockedExec).toHaveBeenCalledWith(
         brew,
         ["install", "gcc@16"],
@@ -1214,9 +1220,95 @@ describe("GFortran Debian Installer", () => {
 
       expect(mockedExec).toHaveBeenCalledWith(
         brew,
+        ["update"],
+        expect.objectContaining({ ignoreReturnCode: true }),
+      );
+      expect(mockedExec).toHaveBeenCalledWith(
+        brew,
         ["install", "gcc@9"],
         expect.anything(),
       );
+    });
+
+    it("removes malformed Homebrew specs when the gcc driver rejects them", async () => {
+      let gccProbes = 0;
+      mockedExec.mockImplementation(async (commandLine, args, options) => {
+        if (commandLine === "apt-cache" && args?.[0] === "policy") {
+          options?.listeners?.stdout?.(
+            Buffer.from(`${args[1]}:\n  Candidate: (none)\n`),
+          );
+          return 0;
+        }
+        if (commandLine === brew && args?.[0] === "--prefix") {
+          options?.listeners?.stdout?.(Buffer.from(brewPrefixDir));
+        }
+        if (
+          commandLine === `${brewPrefixDir}/bin/gcc-14` &&
+          args?.[0] === "--version"
+        ) {
+          gccProbes++;
+          if (gccProbes === 1) {
+            options?.listeners?.stderr?.(
+              Buffer.from(
+                "gcc-14: fatal error: specs file malformed after 9683 characters",
+              ),
+            );
+            return 1;
+          }
+        }
+        return 0;
+      });
+
+      await installDebian(baseInputs);
+
+      // One failing probe, then a successful probe after the specs removal.
+      expect(gccProbes).toBe(2);
+      expect(core.info).toHaveBeenCalledWith(
+        expect.stringContaining("Removing malformed Homebrew specs"),
+      );
+    });
+
+    it("trims trailing blank lines from the specs before deleting it", async () => {
+      const prefix = fs.mkdtempSync(
+        path.join(os.tmpdir(), "setup-fortran-brew-"),
+      );
+      const specs = path.join(prefix, "lib", "gcc", "14", "specs");
+      fs.mkdirSync(path.dirname(specs), { recursive: true });
+      fs.writeFileSync(specs, "*link:\n+ -rpath /x\n\n\n");
+      try {
+        let gccProbes = 0;
+        mockedExec.mockImplementation(async (commandLine, args, options) => {
+          if (commandLine === "apt-cache" && args?.[0] === "policy") {
+            options?.listeners?.stdout?.(
+              Buffer.from(`${args[1]}:\n  Candidate: (none)\n`),
+            );
+            return 0;
+          }
+          if (commandLine === brew && args?.[0] === "--prefix") {
+            options?.listeners?.stdout?.(Buffer.from(prefix));
+          }
+          if (
+            commandLine === `${prefix}/bin/gcc-14` &&
+            args?.[0] === "--version"
+          ) {
+            gccProbes++;
+            if (gccProbes === 1) {
+              options?.listeners?.stderr?.(
+                Buffer.from("gcc-14: fatal error: specs file malformed"),
+              );
+              return 1;
+            }
+          }
+          return 0;
+        });
+
+        await installDebian(baseInputs);
+
+        expect(gccProbes).toBe(2);
+        expect(fs.readFileSync(specs, "utf8")).toBe("*link:\n+ -rpath /x\n");
+      } finally {
+        fs.rmSync(prefix, { recursive: true, force: true });
+      }
     });
   });
 });

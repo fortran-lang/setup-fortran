@@ -235,6 +235,20 @@ async function installLinuxBrew(
   const brew = path.posix.join(LINUXBREW_PREFIX, "bin", "brew");
   core.addPath(path.posix.join(LINUXBREW_PREFIX, "bin"));
 
+  // The runner image's Homebrew can lag behind the formulae: releases before
+  // cb38f8f6 (2026-12-07) generate a specs file that GCC < 11 rejects (see
+  // repairMalformedGccSpecs). Best effort - a failed update must not prevent
+  // the install attempt.
+  if (parseInt(version, 10) < 11) {
+    const updateExitCode = await exec.exec(brew, ["update"], {
+      ignoreReturnCode: true,
+      env: linuxBrewEnv(),
+    });
+    if (updateExitCode !== 0) {
+      core.info("brew update failed; continuing with the installed Homebrew.");
+    }
+  }
+
   await brewInstallWithRetry(brew, `gcc@${version}`);
 
   if (parseInt(version, 10) >= 15) {
@@ -249,6 +263,11 @@ async function installLinuxBrew(
   const fc = path.posix.join(binDir, `gfortran-${version}`);
   const cc = path.posix.join(binDir, `gcc-${version}`);
   const cxx = path.posix.join(binDir, `g++-${version}`);
+
+  await repairMalformedGccSpecs(
+    cc,
+    path.posix.join(brewPrefixDir, "lib", "gcc", version),
+  );
 
   // A build dependency may have linked an unversioned driver from another GCC;
   // point the unversioned names at the version the user asked for.
@@ -265,6 +284,61 @@ async function installLinuxBrew(
     `GFortran ${resolvedVersion} installed successfully via Linuxbrew.`,
   );
   return { version: resolvedVersion, fc, cc, cxx, cacheHit: false };
+}
+
+async function probeCompiler(
+  binary: string,
+): Promise<{ exitCode: number; output: string }> {
+  let output = "";
+  const exitCode = await exec.exec(binary, ["--version"], {
+    ignoreReturnCode: true,
+    silent: true,
+    listeners: {
+      stdout: (data: Buffer) => (output += data.toString()),
+      stderr: (data: Buffer) => (output += data.toString()),
+    },
+  });
+  return { exitCode, output };
+}
+
+// Homebrew's GCC post-install writes a specs file next to libgcc. Releases
+// before cb38f8f6 (2026-12-07) ended it with two blank lines for GCC < 11,
+// which GCC reads as a nameless spec and rejects with "specs file malformed".
+// Trim those lines first so Homebrew's include/lib/rpath stanzas survive, and
+// fall back to removing the file (GCC's built-in specs) if it is malformed for
+// another reason.
+async function repairMalformedGccSpecs(
+  cc: string,
+  specsDir: string,
+): Promise<void> {
+  const probe = await probeCompiler(cc);
+  if (probe.exitCode === 0) return;
+  if (!/specs file malformed/i.test(probe.output)) {
+    throw new Error(`gcc driver ${cc} failed: ${probe.output.trim()}`);
+  }
+
+  const specs = path.posix.join(specsDir, "specs");
+  if (fs.existsSync(specs)) {
+    const content = fs.readFileSync(specs, "utf8");
+    const trimmed = `${content.trimEnd()}\n`;
+    if (trimmed !== content) {
+      core.info(`Trimming trailing blank lines from ${specs}...`);
+      fs.writeFileSync(specs, trimmed);
+      const trimmedProbe = await probeCompiler(cc);
+      if (trimmedProbe.exitCode === 0) return;
+    }
+  }
+
+  core.info(`Removing malformed Homebrew specs file ${specs}...`);
+  fs.rmSync(specs, { force: true });
+  fs.rmSync(`${specs}.orig`, { force: true });
+
+  const repaired = await probeCompiler(cc);
+  if (repaired.exitCode !== 0) {
+    throw new Error(
+      `gcc driver ${cc} still fails after removing the specs file: ${repaired.output.trim()}`,
+    );
+  }
 }
 
 async function brewInstallWithRetry(
