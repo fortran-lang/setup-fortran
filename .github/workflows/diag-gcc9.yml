@@ -1,0 +1,42 @@
+name: diag-gcc9
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, ubuntu-26.04-arm]
+    steps:
+      - name: Install gcc@9 via preinstalled Linuxbrew
+        shell: bash
+        run: |
+          set -x
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          brew --version | head -n 1
+          ls -l /home/linuxbrew/.linuxbrew/lib/ld.so || true
+          /home/linuxbrew/.linuxbrew/lib/ld.so --version 2>&1 | head -n 1 || true
+          brew install gcc@9
+      - name: Probe drivers uncaptured
+        shell: bash
+        continue-on-error: true
+        run: |
+          set +e
+          B=/home/linuxbrew/.linuxbrew/bin
+          echo "== gcc-9 --version =="; "$B/gcc-9" --version; echo "gcc_rc:$?"
+          echo "== g++-9 --version =="; "$B/g++-9" --version; echo "gxx_rc:$?"
+          echo "== gfortran-9 --version =="; "$B/gfortran-9" --version; echo "gf_rc:$?"
+          echo "== targets =="; readlink -f "$B/gcc-9"; file "$(readlink -f "$B/gcc-9")"
+          echo "== ldd gcc-9 =="; ldd "$(readlink -f "$B/gcc-9")" 2>&1 | tail -n 20
+          echo "== GLIBC needed gcc-9 vs gfortran-9 =="
+          readelf -V "$(readlink -f "$B/gcc-9")" 2>/dev/null | grep -oE "GLIBC_[0-9.]+" | sort -Vu | tail -n 3
+          readelf -V "$(readlink -f "$B/gfortran-9")" 2>/dev/null | grep -oE "GLIBC_[0-9.]+" | sort -Vu | tail -n 3
+          echo "== brew glibc cellar =="; ls /home/linuxbrew/.linuxbrew/Cellar/glibc/ 2>&1 | head -n 3
+          echo "== compile empty C with gcc-9 =="
+          echo "int main(void){return 0;}" > /tmp/empty.c
+          "$B/gcc-9" -v /tmp/empty.c -o /tmp/empty 2>&1 | tail -n 25; echo "compile_rc:${PIPESTATUS[0]}"
+          /tmp/empty; echo "run_rc:$?"
+          echo "== node execFileSync (like verify) =="
+          node -e "const {execFileSync}=require('child_process'); try{console.log(execFileSync('$B/gcc-9',['--version'],{encoding:'utf8',stdio:'pipe'}))}catch(e){console.log('ERR code=',e.code,'status=',e.status,'signal=',e.signal); console.log('stdout:',e.stdout&&e.stdout.toString()); console.log('stderr:',e.stderr&&e.stderr.toString())}"
