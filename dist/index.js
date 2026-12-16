@@ -104414,6 +104414,29 @@ async function execWithRetry(command, args, maxRetries = 5, delayMs = 5000) {
         }
     }
 }
+// Refresh the image's own apt index. The scoped update used elsewhere only
+// refreshes the third-party repository, so a missing system dependency (e.g.
+// libnl-route-3-200 on 22.04) would otherwise make the package install fail.
+// Unrelated repositories on the image can be broken, hence the tolerated
+// failure.
+async function refreshFullAptIndex() {
+    info("Refreshing the full apt index...");
+    try {
+        await execWithRetry("sudo", [
+            "timeout",
+            "--signal=TERM",
+            "--kill-after=10s",
+            "5m",
+            "apt-get",
+            "update",
+            "-y",
+            ...APT_NETWORK_OPTIONS,
+        ], 3, 10_000);
+    }
+    catch (error) {
+        info(`Full apt-get update failed (${String(error)}); continuing with the NVIDIA-scoped index.`);
+    }
+}
 async function runWithRetry(description, fn, maxAttempts = 2, delayMs = 15_000) {
     let lastError;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -104563,6 +104586,7 @@ async function nvfortran_debian_installDebian(inputs) {
         }
         else {
             const pkgName = `nvhpc-${version.replace(".", "-")}`;
+            await refreshFullAptIndex();
             try {
                 info("Adding NVIDIA HPC SDK apt repository...");
                 const curlCmd = `curl ${CURL_RETRY_ARGS.join(" ")} https://developer.download.nvidia.com/hpc-sdk/ubuntu/DEB-GPG-KEY-NVIDIA-HPC-SDK | sudo gpg --batch --yes --dearmor -o /usr/share/keyrings/nvidia-hpcsdk-archive-keyring.gpg`;
@@ -104640,26 +104664,9 @@ async function installDebianNg(inputs) {
     info(`Installing nvfortran-ng ${version} on Linux (${inputs.arch})...`);
     if (inputs.cleanupDisk)
         await cleanupDisk();
-    // The scoped update below only refreshes NVIDIA's index, while the image's
-    // own index may lack a dependency (e.g. libnl-route-3-200 on 22.04). Refresh
-    // it fully before NVIDIA's repository is even configured; unrelated
-    // repositories on the image can be broken, hence the tolerated failure.
-    info("Refreshing the full apt index...");
-    try {
-        await execWithRetry("sudo", [
-            "timeout",
-            "--signal=TERM",
-            "--kill-after=10s",
-            "5m",
-            "apt-get",
-            "update",
-            "-y",
-            ...APT_NETWORK_OPTIONS,
-        ], 3, 10_000);
-    }
-    catch (error) {
-        info(`Full apt-get update failed (${String(error)}); continuing with the NVIDIA-scoped index.`);
-    }
+    // Refresh the image's own index before NVIDIA's repository is configured;
+    // the scoped update below then only refreshes NVIDIA's index.
+    await refreshFullAptIndex();
     info("Adding NVIDIA HPC SDK NG apt repository...");
     const repoUrl = `https://developer.download.nvidia.com/hpc-sdk/ngbeta/ubuntu/${aptArch}`;
     const keyring = "/usr/share/keyrings/nvidia-hpcsdk-archive-keyring.gpg";
