@@ -122,7 +122,7 @@ export const SUPPORTED_VERSIONS = {
 // with its own apt repository and package naming, so it has a separate table.
 // Keep the releases in descending order; the first one is the default.
 const NG_RELEASES = [
-  { version: "26.11ng-beta", aptPackage: "nvhpc-26-11ng-beta" },
+  { version: "26.11ng", aptPackage: "nvhpc-26-11ng-beta" },
 ] as const;
 
 export const NG_SUPPORTED_VERSIONS = {

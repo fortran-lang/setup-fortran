@@ -538,7 +538,7 @@ describe("installDebian nvfortran", () => {
     const ngInputs: Inputs = {
       ...baseInputs,
       compiler: Compiler.NVFortranNg,
-      version: "26.11ng-beta",
+      version: "26.11ng",
     };
     const installDir =
       "/opt/nvidia/hpc_sdk/Linux_x86_64/2026/26.11ng/compilers";
@@ -613,7 +613,7 @@ describe("installDebian nvfortran", () => {
 
     it("rejects versions without a package mapping", async () => {
       await expect(
-        installDebianNg({ ...ngInputs, version: "26.9ng-beta" }),
+        installDebianNg({ ...ngInputs, version: "26.9ng" }),
       ).rejects.toThrow(/not supported on linux/);
     });
   });

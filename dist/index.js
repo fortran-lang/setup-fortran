@@ -104336,7 +104336,7 @@ const nvfortran_debian_SUPPORTED_VERSIONS = {
 // with its own apt repository and package naming, so it has a separate table.
 // Keep the releases in descending order; the first one is the default.
 const NG_RELEASES = [
-    { version: "26.11ng-beta", aptPackage: "nvhpc-26-11ng-beta" },
+    { version: "26.11ng", aptPackage: "nvhpc-26-11ng-beta" },
 ];
 const NG_SUPPORTED_VERSIONS = {
     [Arch.X64]: NG_RELEASES.map((release) => release.version),
@@ -106842,11 +106842,11 @@ function normalizeVersionOutput(output) {
     if (aoccMatch?.[1]) {
         return aoccMatch[1];
     }
-    // The NG beta reports "nvfortran 26.11ng-beta"; keep the suffix so it is
-    // distinguishable from classic nvfortran 26.11.
-    const ngMatch = /\b(\d+\.\d+)ng-beta\b/i.exec(trimmed);
+    // The NG beta reports "nvfortran 26.11ng-beta"; normalize to the public
+    // token "26.11ng" (the "-beta" suffix is dropped).
+    const ngMatch = /\b(\d+\.\d+)ng\b/i.exec(trimmed);
     if (ngMatch?.[1]) {
-        return `${ngMatch[1]}ng-beta`;
+        return `${ngMatch[1]}ng`;
     }
     const match = /(?:^|[^\d])(\d+(?:\.\d+){1,3})(?![\d.])/.exec(trimmed);
     if (!match?.[1]) {

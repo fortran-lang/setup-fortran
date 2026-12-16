@@ -25,7 +25,7 @@ jobs:
             ubuntu-22.04-arm,
           ]
         toolchain:
-          - { compiler: nvfortran-ng, version: "26.11ng-beta" }
+          - { compiler: nvfortran-ng, version: "26.11ng" }
 
     steps:
       - uses: actions/checkout@v7

@@ -211,7 +211,7 @@ NVIDIA's NG beta is the new LLVM/Flang-based `nvfortran`. Command-line options, 
 
 | Version      | ubuntu-26.04 | ubuntu-24.04 | ubuntu-22.04 | ubuntu-26.04-arm | ubuntu-24.04-arm | ubuntu-22.04-arm |
 | ------------ | ------------ | ------------ | ------------ | ---------------- | ---------------- | ---------------- |
-| 26.11ng-beta | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                |
+| 26.11ng      | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                |
 
 ---
 
