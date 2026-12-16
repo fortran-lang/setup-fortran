@@ -204,10 +204,12 @@ function verifyUnversionedExecutable(): void {
         stdio: "pipe",
       });
     } else {
-      execFileSync("command", ["-v", lookupName], {
+      // `command -v` is a shell builtin; run it through sh and pass the tool
+      // name as a positional parameter instead of with `shell: true`, which
+      // concatenates unescaped args (Node DEP0190).
+      execFileSync("/bin/sh", ["-c", 'command -v "$1"', "sh", lookupName], {
         encoding: "utf8",
         stdio: "pipe",
-        shell: true,
       });
     }
   } catch {
