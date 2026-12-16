@@ -78,6 +78,8 @@ describe("installDebian (ifort)", () => {
       "-o",
       "Dir::Etc::SourceParts=-",
       "-o",
+      "APT::Get::List-Cleanup=0",
+      "-o",
       "Acquire::http::Timeout=30",
       "-o",
       "Acquire::http::ConnectTimeout=20",

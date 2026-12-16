@@ -42840,6 +42840,12 @@ function scopedSourceListOptions(sourceListFile) {
         `Dir::Etc::SourceList=sources.list.d/${sourceListFile}`,
         "-o",
         "Dir::Etc::SourceParts=-",
+        // Without this, apt's post-update cleanup deletes every index that does
+        // not belong to the scoped source - including the distro indexes a full
+        // update just fetched. The install then sees only this repository plus
+        // dpkg's installed-package state.
+        "-o",
+        "APT::Get::List-Cleanup=0",
     ];
 }
 /**

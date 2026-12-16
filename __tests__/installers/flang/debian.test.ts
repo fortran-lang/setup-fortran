@@ -319,6 +319,8 @@ describe("installDebian (Flang)", () => {
         "-o",
         "Dir::Etc::SourceParts=-",
         "-o",
+        "APT::Get::List-Cleanup=0",
+        "-o",
         "Acquire::ForceIPv4=true",
         "-o",
         "Acquire::Retries=0",
