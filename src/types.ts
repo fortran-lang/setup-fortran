@@ -3,6 +3,7 @@ export const Compiler = {
   IFX: "ifx",
   IFort: "ifort",
   NVFortran: "nvfortran",
+  NVFortranNg: "nvfortran-ng",
   AOCC: "aocc",
   Flang: "flang",
   LFortran: "lfortran",

@@ -98,6 +98,7 @@ describe("parseInputs", () => {
       [Compiler.IFX, "ifx"],
       [Compiler.IFort, "ifort"],
       [Compiler.NVFortran, "nvfortran"],
+      [Compiler.NVFortranNg, "nvfortran-ng"],
       [Compiler.AOCC, "aocc"],
       [Compiler.Flang, "flang"],
       [Compiler.LFortran, "lfortran"],
@@ -219,7 +220,7 @@ describe("parseInputs", () => {
         return "";
       });
       expect(() => parseInputs()).toThrow(
-        'Unknown compiler "unknown-compiler". Valid options: gfortran, ifx, ifort, nvfortran, aocc, flang, lfortran, armflang, gcc, intel, intel-classic, nvidia-hpc',
+        'Unknown compiler "unknown-compiler". Valid options: gfortran, ifx, ifort, nvfortran, nvfortran-ng, aocc, flang, lfortran, armflang, gcc, intel, intel-classic, nvidia-hpc',
       );
     });
 

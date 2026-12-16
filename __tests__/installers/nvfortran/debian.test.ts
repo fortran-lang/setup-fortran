@@ -4,7 +4,10 @@ import * as cache from "@actions/cache";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { installDebian } from "../../../src/installers/nvfortran/debian";
+import {
+  installDebian,
+  installDebianNg,
+} from "../../../src/installers/nvfortran/debian";
 import { Arch, Compiler, OS, Msystem, type Inputs } from "../../../src/types";
 
 jest.mock("@actions/core");
@@ -529,5 +532,89 @@ describe("installDebian nvfortran", () => {
       else process.env.RUNNER_TEMP = originalRunnerTemp;
       fs.rmSync(runnerTemp, { recursive: true, force: true });
     }
+  });
+
+  describe("installDebianNg", () => {
+    const ngInputs: Inputs = {
+      ...baseInputs,
+      compiler: Compiler.NVFortranNg,
+      version: "26.11ng-beta",
+    };
+    const installDir =
+      "/opt/nvidia/hpc_sdk/Linux_x86_64/2026/26.11ng/compilers";
+    const nvfortran = `${installDir}/bin/nvfortran`;
+
+    function mockNgPackages(
+      stdout = `/usr/local/bin/nvfortran\n${nvfortran}\n`,
+    ): void {
+      mockedGetExecOutput.mockResolvedValue({
+        stdout,
+        exitCode: 0,
+        stderr: "",
+      });
+      mockedExec.mockImplementation(async (commandLine, args, options) => {
+        if (commandLine === nvfortran && args?.[0] === "--version") {
+          options?.listeners?.stdout?.(Buffer.from("nvfortran 26.11ng-beta"));
+        }
+        return 0;
+      });
+    }
+
+    it("installs the NG apt package and locates the compiler from the package", async () => {
+      mockNgPackages();
+
+      const result = await installDebianNg(ngInputs);
+
+      expect(mockedExec).toHaveBeenCalledWith("bash", [
+        "-c",
+        expect.stringContaining("hpc-sdk/ngbeta/ubuntu/amd64"),
+      ]);
+      expect(mockedExec).toHaveBeenCalledWith(
+        "sudo",
+        expect.arrayContaining(["apt-get", "install", "nvhpc-26-11ng-beta"]),
+      );
+      expect(mockedGetExecOutput).toHaveBeenCalledWith(
+        "dpkg-query",
+        ["-L", "nvhpc-26-11ng-beta"],
+        expect.objectContaining({ ignoreReturnCode: true }),
+      );
+      expect(core.addPath).toHaveBeenCalledWith(`${installDir}/bin`);
+      expect(mockedExportVariable).toHaveBeenCalledWith(
+        "LD_LIBRARY_PATH",
+        expect.stringContaining(`${installDir}/lib`),
+      );
+      expect(result).toMatchObject({
+        version: "nvfortran 26.11ng-beta",
+        fc: "nvfortran",
+        cc: "nvc",
+        cxx: "nvc++",
+        cacheHit: false,
+      });
+    });
+
+    it("uses the arm64 NG repository on ARM64", async () => {
+      mockNgPackages();
+
+      await installDebianNg({ ...ngInputs, arch: Arch.ARM64 });
+
+      expect(mockedExec).toHaveBeenCalledWith("bash", [
+        "-c",
+        expect.stringContaining("hpc-sdk/ngbeta/ubuntu/arm64"),
+      ]);
+    });
+
+    it("fails when the NG package does not contain nvfortran", async () => {
+      mockNgPackages("/usr/share/doc/nvhpc/copyright\n");
+
+      await expect(installDebianNg(ngInputs)).rejects.toThrow(
+        /Could not locate nvfortran/,
+      );
+    });
+
+    it("rejects versions without a package mapping", async () => {
+      await expect(
+        installDebianNg({ ...ngInputs, version: "26.9ng-beta" }),
+      ).rejects.toThrow(/not supported on linux/);
+    });
   });
 });

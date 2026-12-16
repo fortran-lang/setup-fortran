@@ -35,7 +35,10 @@ import { SUPPORTED_VERSIONS as flangDarwin } from "../src/installers/flang/darwi
 import { SUPPORTED_VERSIONS as flangDebian } from "../src/installers/flang/debian";
 import { SUPPORTED_VERSIONS as flangWin32 } from "../src/installers/flang/win32";
 import { SUPPORTED_VERSIONS as armflangDebian } from "../src/installers/armflang/debian";
-import { SUPPORTED_VERSIONS as nvfortranDebian } from "../src/installers/nvfortran/debian";
+import {
+  NG_SUPPORTED_VERSIONS as nvfortranNgDebian,
+  SUPPORTED_VERSIONS as nvfortranDebian,
+} from "../src/installers/nvfortran/debian";
 import { SUPPORTED_VERSIONS as aoccDebian } from "../src/installers/aocc/debian";
 import { SUPPORTED_VERSIONS as ifortDarwin } from "../src/installers/ifort/darwin";
 import { SUPPORTED_VERSIONS as ifortDebian } from "../src/installers/ifort/debian";
@@ -90,6 +93,7 @@ const VERSION_TABLES = [
   { module: "flang/win32", table: flangWin32 },
   { module: "armflang/debian", table: armflangDebian },
   { module: "nvfortran/debian", table: nvfortranDebian },
+  { module: "nvfortran-ng/debian", table: nvfortranNgDebian },
   { module: "aocc/debian", table: aoccDebian },
   { module: "ifort/darwin", table: ifortDarwin },
   { module: "ifort/debian", table: ifortDebian },
@@ -306,7 +310,7 @@ interface LeafSpec {
 //   "flang/win32[x64][ucrt64]"          -> windows/x64, ucrt64
 function leafSpec(label: string): LeafSpec {
   const m =
-    /^([a-z0-9]+)\/(debian|darwin|win32)\[(x64|arm64)\](?:\[(ucrt64|clangarm64|clang64|native)\])?$/.exec(
+    /^([a-z0-9-]+)\/(debian|darwin|win32)\[(x64|arm64)\](?:\[(ucrt64|clangarm64|clang64|native)\])?$/.exec(
       label,
     );
   if (!m) throw new Error(`Unrecognized version table label: ${label}`);
@@ -812,6 +816,7 @@ const README_COMPILERS = [
   "ifx",
   "ifort",
   "nvfortran",
+  "nvfortran-ng",
   "aocc",
   "lfortran",
   "flang",

@@ -1,11 +1,20 @@
-import { OS, type InstallationResult, type Inputs } from "../../types";
-import { installDebian } from "./debian";
+import {
+  Compiler,
+  OS,
+  type InstallationResult,
+  type Inputs,
+} from "../../types";
+import { installDebian, installDebianNg } from "./debian";
 
 export async function installNVFortran(
   inputs: Inputs,
 ): Promise<InstallationResult> {
   if (inputs.os !== OS.Linux) {
-    throw new Error(`nvfortran is only supported on Linux. Got: ${inputs.os}`);
+    throw new Error(
+      `${inputs.compiler} is only supported on Linux. Got: ${inputs.os}`,
+    );
   }
-  return await installDebian(inputs);
+  return inputs.compiler === Compiler.NVFortranNg
+    ? await installDebianNg(inputs)
+    : await installDebian(inputs);
 }

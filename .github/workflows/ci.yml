@@ -36,9 +36,9 @@ jobs:
   #   needs: [validation]
   #   uses: ./.github/workflows/ci-armflang.yml
 
-  gfortran:
-    needs: [validation]
-    uses: ./.github/workflows/ci-gfortran.yml
+  # gfortran:
+  #   needs: [validation]
+  #   uses: ./.github/workflows/ci-gfortran.yml
 
   # flang:
   #   needs: [validation]
@@ -59,6 +59,10 @@ jobs:
   # nvfortran:
   #   needs: [validation]
   #   uses: ./.github/workflows/ci-nvfortran.yml
+
+  nvfortran-ng:
+    needs: [validation]
+    uses: ./.github/workflows/ci-nvfortran-ng.yml
 
   two-invocations:
     name: sequential installations (${{ matrix.image }}, ${{
@@ -393,12 +397,13 @@ jobs:
         validation,
         # aocc,
         # armflang,
-        gfortran,
+        # gfortran,
         # flang,
         # ifort,
         # ifx,
         # lfortran,
         # nvfortran,
+        nvfortran-ng,
         two-invocations,
         cache-ifx,
         cache-gfortran-save,

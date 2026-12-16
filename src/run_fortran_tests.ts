@@ -39,6 +39,7 @@ function getCompilerFlags(
         linkerFlags: [],
       };
     case Compiler.NVFortran:
+    case Compiler.NVFortranNg:
       return {
         module: ["-module", "test_build"],
         openmp: ["-mp"],
@@ -274,7 +275,8 @@ function getCxxLinkFlags(
         };
       }
       return { flags: ["-cxxlib"] };
-    case Compiler.NVFortran: {
+    case Compiler.NVFortran:
+    case Compiler.NVFortranNg: {
       // -lstdc++ is passed through to the linker and matches what the nvc++
       // companion links against. nvc++ before 23.11 used the EDG front end,
       // which cannot parse the _FloatN declarations in glibc >= 2.36 headers
@@ -665,7 +667,9 @@ async function run(): Promise<void> {
     const glibcVersion =
       platform === OS.Linux ? await detectGlibcVersion() : undefined;
     const nvcxxVersion =
-      compiler === Compiler.NVFortran ? await detectNvcxxVersion() : undefined;
+      compiler === Compiler.NVFortran || compiler === Compiler.NVFortranNg
+        ? await detectNvcxxVersion()
+        : undefined;
 
     const ctx: TestContext = {
       compiler,

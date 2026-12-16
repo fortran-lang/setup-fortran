@@ -132,4 +132,16 @@ describe("platform guards fail fast before any mutation", () => {
     expect(spy).toHaveBeenCalledTimes(1);
     spy.mockRestore();
   });
+
+  it.each([OS.MacOS, OS.Windows])(
+    "nvfortran-ng on %s is rejected before its installer runs",
+    async (os) => {
+      const spy = jest.spyOn(nvfortranDebian, "installDebianNg");
+      await expect(
+        installNVFortran(makeInputs({ compiler: Compiler.NVFortranNg, os })),
+      ).rejects.toThrow(`nvfortran-ng is only supported on Linux. Got: ${os}`);
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
+    },
+  );
 });

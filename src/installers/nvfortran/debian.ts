@@ -118,6 +118,20 @@ export const SUPPORTED_VERSIONS = {
   ],
 } as const satisfies Record<Arch, readonly string[]>;
 
+// NVIDIA's "NG" beta: an LLVM/Flang-based NVFORTRAN. It is a rolling beta
+// with its own apt repository and package naming, so it has a separate table.
+// Keep the releases in descending order; the first one is the default.
+const NG_RELEASES = [
+  { version: "26.11ng-beta", aptPackage: "nvhpc-26-11ng-beta" },
+] as const;
+
+export const NG_SUPPORTED_VERSIONS = {
+  [Arch.X64]: NG_RELEASES.map((release) => release.version),
+  [Arch.ARM64]: NG_RELEASES.map((release) => release.version),
+} as const satisfies Record<Arch, readonly string[]>;
+
+const NG_SOURCE_LIST_FILE = "nvhpc-ng.list";
+
 const APT_ARCH: Record<Arch, "amd64" | "arm64"> = {
   [Arch.X64]: "amd64",
   [Arch.ARM64]: "arm64",
@@ -420,7 +434,7 @@ export async function installDebian(
       const pkgName = `nvhpc-${version.replace(".", "-")}`;
       try {
         core.info("Adding NVIDIA HPC SDK apt repository...");
-        const curlCmd = `curl ${CURL_RETRY_ARGS.join(" ")} https://developer.download.nvidia.com/hpc-sdk/ubuntu/DEB-GPG-KEY-NVIDIA-HPC-SDK | sudo gpg --dearmor -o /usr/share/keyrings/nvidia-hpcsdk-archive-keyring.gpg`;
+        const curlCmd = `curl ${CURL_RETRY_ARGS.join(" ")} https://developer.download.nvidia.com/hpc-sdk/ubuntu/DEB-GPG-KEY-NVIDIA-HPC-SDK | sudo gpg --batch --yes --dearmor -o /usr/share/keyrings/nvidia-hpcsdk-archive-keyring.gpg`;
         await execWithRetry("bash", ["-c", curlCmd]);
 
         await exec.exec("bash", [
@@ -503,6 +517,119 @@ export async function installDebian(
   };
 }
 
+// Installs the NG beta. Unlike the classic installer it has a single apt
+// source and one package per version, and no cache: the install prefix is
+// discovered from the package, so there is no stable path to restore into.
+export async function installDebianNg(
+  inputs: Inputs,
+): Promise<InstallationResult> {
+  const version = resolveVersion(inputs, NG_SUPPORTED_VERSIONS);
+  const release = NG_RELEASES.find((entry) => entry.version === version);
+  if (!release) {
+    throw new Error(`No NVIDIA HPC SDK NG package mapped for ${version}.`);
+  }
+  const aptArch = APT_ARCH[inputs.arch];
+
+  core.info(`Installing nvfortran-ng ${version} on Linux (${inputs.arch})...`);
+
+  if (inputs.cleanupDisk) await cleanupDisk();
+
+  core.info("Adding NVIDIA HPC SDK NG apt repository...");
+  const repoUrl = `https://developer.download.nvidia.com/hpc-sdk/ngbeta/ubuntu/${aptArch}`;
+  const keyring = "/usr/share/keyrings/nvidia-hpcsdk-archive-keyring.gpg";
+  const curlCmd =
+    `curl ${CURL_RETRY_ARGS.join(" ")} ` +
+    `https://developer.download.nvidia.com/hpc-sdk/ngbeta/ubuntu/DEB-GPG-KEY-NVIDIA-HPC-SDK ` +
+    `| sudo gpg --batch --yes --dearmor -o ${keyring}`;
+  await execWithRetry("bash", ["-c", curlCmd]);
+  await exec.exec("bash", [
+    "-c",
+    `echo 'deb [signed-by=${keyring}] ${repoUrl} /'` +
+      ` | sudo tee /etc/apt/sources.list.d/${NG_SOURCE_LIST_FILE}`,
+  ]);
+
+  core.info("Updating apt repositories with retry...");
+  await execWithRetry(
+    "sudo",
+    [
+      "timeout",
+      "--signal=TERM",
+      "--kill-after=10s",
+      "5m",
+      "apt-get",
+      "update",
+      "-y",
+      ...scopedSourceListOptions(NG_SOURCE_LIST_FILE),
+      ...APT_NETWORK_OPTIONS,
+    ],
+    3,
+    10_000,
+  );
+
+  core.info(`Installing apt package ${release.aptPackage}...`);
+  await exec.exec("sudo", [
+    "timeout",
+    "--signal=TERM",
+    "--kill-after=30s",
+    "25m",
+    "apt-get",
+    "install",
+    "-y",
+    ...APT_NETWORK_OPTIONS,
+    "--no-install-recommends",
+    "-o",
+    "Dpkg::Options::=--force-confdef",
+    "-o",
+    "Dpkg::Options::=--force-confold",
+    release.aptPackage,
+  ]);
+  await exec.exec("sudo", ["apt-get", "clean"]);
+
+  // The beta's install prefix is not part of the public interface; locate the
+  // driver from the package contents instead of hardcoding a versioned path.
+  const listing = await exec.getExecOutput(
+    "dpkg-query",
+    ["-L", release.aptPackage],
+    { ignoreReturnCode: true, silent: true },
+  );
+  if (listing.exitCode !== 0) {
+    throw new Error(
+      `dpkg-query failed for ${release.aptPackage} (exit code ${listing.exitCode.toString()}): ${listing.stderr.trim()}`,
+    );
+  }
+  const nvfortran = listing.stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .find((line) => line.endsWith("/compilers/bin/nvfortran"));
+  if (!nvfortran) {
+    throw new Error(
+      `Could not locate nvfortran among the files of ${release.aptPackage}.`,
+    );
+  }
+
+  const binDir = path.posix.dirname(nvfortran);
+  const installDir = path.posix.dirname(path.posix.dirname(binDir));
+  core.info(`Adding ${binDir} to PATH...`);
+  core.addPath(binDir);
+
+  const libDir = `${installDir}/compilers/lib`;
+  const existingLdPath = process.env.LD_LIBRARY_PATH ?? "";
+  core.exportVariable(
+    "LD_LIBRARY_PATH",
+    existingLdPath ? `${libDir}:${existingLdPath}` : libDir,
+  );
+
+  const resolvedVersion = await resolveInstalledVersionFrom(nvfortran);
+  core.info(`nvfortran-ng ${resolvedVersion} installed successfully.`);
+  return {
+    version: resolvedVersion,
+    fc: "nvfortran",
+    cc: "nvc",
+    cxx: "nvc++",
+    cacheHit: false,
+  };
+}
+
 async function cleanupDisk(): Promise<void> {
   let output = "";
   await exec.exec("df", ["--output=avail", "-BG", "/"], {
@@ -547,8 +674,12 @@ async function cleanupDisk(): Promise<void> {
 }
 
 async function resolveInstalledVersion(): Promise<string> {
+  return resolveInstalledVersionFrom("nvfortran");
+}
+
+async function resolveInstalledVersionFrom(binary: string): Promise<string> {
   let output = "";
-  await exec.exec("nvfortran", ["--version"], {
+  await exec.exec(binary, ["--version"], {
     listeners: {
       stdout: (data: Buffer) => {
         output += data.toString();

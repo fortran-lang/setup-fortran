@@ -41,6 +41,7 @@ export async function run(): Promise<void> {
         installationResult = await installIFort(inputs);
         break;
       case Compiler.NVFortran:
+      case Compiler.NVFortranNg:
         installationResult = await installNVFortran(inputs);
         break;
       case Compiler.AOCC:

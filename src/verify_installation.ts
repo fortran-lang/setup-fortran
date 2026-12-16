@@ -183,7 +183,10 @@ function verifyUnversionedExecutable(): void {
   // Use the unversioned driver name downstream workflows actually invoke,
   // not the versioned $FC. `aocc` is a distribution selector, not an
   // executable: the driver it installs is `flang`.
-  const DRIVER_NAMES: Record<string, string> = { aocc: "flang" };
+  const DRIVER_NAMES: Record<string, string> = {
+    aocc: "flang",
+    "nvfortran-ng": "nvfortran",
+  };
   const compilerName = process.env.FORTRAN_COMPILER ?? "";
   if (!compilerName) {
     throw new Error(
@@ -256,7 +259,7 @@ function verifyIntelEnv(): void {
  */
 function verifyNvidiaEnv(): void {
   const fortranCompiler = process.env.FORTRAN_COMPILER ?? "";
-  if (fortranCompiler !== "nvfortran") {
+  if (fortranCompiler !== "nvfortran" && fortranCompiler !== "nvfortran-ng") {
     return;
   }
 

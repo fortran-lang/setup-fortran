@@ -32,12 +32,12 @@ Migrating from `v1` requires only a few changes:
 
 | Input                | Description                                                                                                                                                    | Default    |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| `compiler`           | Compiler to install (`gfortran`, `ifx`, `ifort`, `nvfortran`, `aocc`, `lfortran`, `flang`, `armflang`)                                                         | `gfortran` |
+| `compiler`           | Compiler to install (`gfortran`, `ifx`, `ifort`, `nvfortran`, `nvfortran-ng`, `aocc`, `lfortran`, `flang`, `armflang`)                                        | `gfortran` |
 | `version`            | Compiler version to install. Enclose the version string in quotation marks (e.g. `"2026.1.1"` or `"0.70.1"`). `latest` installs the newest release available for that compiler and platform. | `latest`   |
 | `msystem`            | Windows toolchain environment (`native`, `ucrt64`, `clang64`, `clangarm64`)                                                                                    | `native`   |
-| `cleanup-disk`       | Free up disk space by removing large pre-installed toolkits during `nvfortran` setup (`true`, `false`)                                                         | `false`    |
+| `cleanup-disk`       | Free up disk space by removing large pre-installed toolkits during `nvfortran`/`nvfortran-ng` setup (`true`, `false`)                                         | `false`    |
 | `update-environment` | Whether to export toolchain environment variables (`FC`, `CC`, `CXX`, `FPM_*`, `F77`, `F90`, `FORTRAN_COMPILER`) into the runner environment (`true`, `false`) | `true`     |
-| `cache`              | Restore and save the installation with the GitHub Actions cache (`true`, `false`); no effect for `flang`, `lfortran`, and `gfortran` on macOS and Windows      | `true`     |
+| `cache`              | Restore and save the installation with the GitHub Actions cache (`true`, `false`); no effect for `flang`, `lfortran`, `nvfortran-ng`, and `gfortran` on macOS and Windows | `true`     |
 
 ## Compiler Support
 
@@ -202,6 +202,16 @@ Notes:
 | 20.11   | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                |
 | 20.9    | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                |
 | 20.7    | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                |
+
+---
+
+### `nvfortran-ng`
+
+NVIDIA's NG beta is the new LLVM/Flang-based `nvfortran`. Command-line options, language features, and preprocessor behavior differ from classic `nvfortran` (see NVIDIA's [porting guide](https://docs.nvidia.com/hpc-sdk/ngbeta/compilers/hpc-fortran-user-guide/index.html#porting-guide)).
+
+| Version      | ubuntu-26.04 | ubuntu-24.04 | ubuntu-22.04 | ubuntu-26.04-arm | ubuntu-24.04-arm | ubuntu-22.04-arm |
+| ------------ | ------------ | ------------ | ------------ | ---------------- | ---------------- | ---------------- |
+| 26.11ng-beta | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                |
 
 ---
 

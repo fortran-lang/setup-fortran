@@ -46,6 +46,7 @@ describe("installation result helpers", () => {
     ["flang-new version 19.1.7\nTarget: x86_64-linux-gnu", "19.1.7"],
     ["LFortran version: 0.64.0-12-gabcdef", "0.64.0"],
     ["AMD clang version 17.0.0 (AOCC_5.0.0-Build#123)", "5.0.0"],
+    ["nvfortran 26.11ng-beta", "26.11ng-beta"],
   ])("normalizes compiler version output %p", (output, expected) => {
     expect(normalizeVersionOutput(output)).toBe(expected);
   });

@@ -9,7 +9,8 @@ inputs:
   compiler:
     description: >-
       Fortran compiler to install. Canonical names are `gfortran`, `ifx`,
-      `ifort`, `nvfortran`, `aocc`, `lfortran`, `flang`, and `armflang`.
+      `ifort`, `nvfortran`, `nvfortran-ng`, `aocc`, `lfortran`, `flang`, and
+      `armflang`.
       Compatibility aliases `gcc`, `intel`, `intel-classic`, and `nvidia-hpc`
       are also accepted, but canonical names are recommended. Defaults to
       `gfortran`.
@@ -29,7 +30,8 @@ inputs:
   cleanup-disk:
     description: >-
       Free up disk space by removing large pre-installed toolkits. Currently
-      only supported for `nvfortran` installations. Defaults to `false`.
+      only supported for `nvfortran` and `nvfortran-ng` installations.
+      Defaults to `false`.
     required: false
     default: "false"
   update-environment:
@@ -42,7 +44,9 @@ inputs:
   cache:
     description: >-
       Whether to restore and save the compiler installation with the GitHub
-      Actions cache. Accepts `true` or `false`. Defaults to `true`.
+      Actions cache. Accepts `true` or `false`. Has no effect for `flang`,
+      `lfortran`, `nvfortran-ng`, or `gfortran` on macOS and Windows. Defaults
+      to `true`.
     required: false
     default: "true"
 
