@@ -105920,6 +105920,7 @@ async function installFlang(inputs) {
 //   - The binary is always named `lfortran` regardless of version.
 const lfortran_debian_SUPPORTED_VERSIONS = {
     [Arch.X64]: [
+        "0.71.0",
         "0.70.1",
         "0.70.0",
         "0.69.0",
@@ -105937,6 +105938,7 @@ const lfortran_debian_SUPPORTED_VERSIONS = {
         "0.57.0",
     ],
     [Arch.ARM64]: [
+        "0.71.0",
         "0.70.1",
         "0.70.0",
         "0.69.0",
@@ -106059,6 +106061,7 @@ async function lfortran_debian_resolveInstalledVersion(binaryPath) {
 //   - LATEST resolves to the first entry in the list.
 const lfortran_darwin_SUPPORTED_VERSIONS = {
     [Arch.X64]: [
+        "0.71.0",
         "0.70.1",
         "0.70.0",
         "0.69.0",
@@ -106076,6 +106079,7 @@ const lfortran_darwin_SUPPORTED_VERSIONS = {
         "0.57.0",
     ],
     [Arch.ARM64]: [
+        "0.71.0",
         "0.70.1",
         "0.70.0",
         "0.69.0",
@@ -106241,6 +106245,7 @@ async function lfortran_darwin_resolveInstalledVersion(environment) {
 const lfortran_win32_SUPPORTED_VERSIONS = {
     [Arch.X64]: {
         [Msystem.Native]: [
+            "0.71.0",
             "0.70.1",
             "0.70.0",
             "0.69.0",

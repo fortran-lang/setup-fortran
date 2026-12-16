@@ -40,6 +40,7 @@ import { persistBinDirForBash } from "../../bash_env";
 export const SUPPORTED_VERSIONS = {
   [Arch.X64]: {
     [Msystem.Native]: [
+      "0.71.0",
       "0.70.1",
       "0.70.0",
       "0.69.0",
