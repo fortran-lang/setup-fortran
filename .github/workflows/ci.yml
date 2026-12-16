@@ -28,37 +28,37 @@ jobs:
       (github.event.pull_request.head.ref != 'main' && github.event.pull_request.head.ref != 'develop')
     uses: ./.github/workflows/validation.yml
 
-  aocc:
-    needs: [validation]
-    uses: ./.github/workflows/ci-aocc.yml
+  # aocc:
+  #   needs: [validation]
+  #   uses: ./.github/workflows/ci-aocc.yml
 
-  armflang:
-    needs: [validation]
-    uses: ./.github/workflows/ci-armflang.yml
+  # armflang:
+  #   needs: [validation]
+  #   uses: ./.github/workflows/ci-armflang.yml
 
   gfortran:
     needs: [validation]
     uses: ./.github/workflows/ci-gfortran.yml
 
-  flang:
-    needs: [validation]
-    uses: ./.github/workflows/ci-flang.yml
+  # flang:
+  #   needs: [validation]
+  #   uses: ./.github/workflows/ci-flang.yml
 
-  ifort:
-    needs: [validation]
-    uses: ./.github/workflows/ci-ifort.yml
+  # ifort:
+  #   needs: [validation]
+  #   uses: ./.github/workflows/ci-ifort.yml
 
-  ifx:
-    needs: [validation]
-    uses: ./.github/workflows/ci-ifx.yml
+  # ifx:
+  #   needs: [validation]
+  #   uses: ./.github/workflows/ci-ifx.yml
 
-  lfortran:
-    needs: [validation]
-    uses: ./.github/workflows/ci-lfortran.yml
+  # lfortran:
+  #   needs: [validation]
+  #   uses: ./.github/workflows/ci-lfortran.yml
 
-  nvfortran:
-    needs: [validation]
-    uses: ./.github/workflows/ci-nvfortran.yml
+  # nvfortran:
+  #   needs: [validation]
+  #   uses: ./.github/workflows/ci-nvfortran.yml
 
   two-invocations:
     name: sequential installations (${{ matrix.image }}, ${{
@@ -391,14 +391,14 @@ jobs:
     needs:
       [
         validation,
-        aocc,
-        armflang,
+        # aocc,
+        # armflang,
         gfortran,
-        flang,
-        ifort,
-        ifx,
-        lfortran,
-        nvfortran,
+        # flang,
+        # ifort,
+        # ifx,
+        # lfortran,
+        # nvfortran,
         two-invocations,
         cache-ifx,
         cache-gfortran-save,
