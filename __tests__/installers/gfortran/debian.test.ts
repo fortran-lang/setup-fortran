@@ -5,7 +5,10 @@ import * as crypto from "crypto";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { installDebian } from "../../../src/installers/gfortran/debian";
+import {
+  installDebian,
+  isReleaseCandidate,
+} from "../../../src/installers/gfortran/debian";
 import { Arch, Compiler, OS, Msystem, type Inputs } from "../../../src/types";
 
 jest.mock("@actions/core");
@@ -464,6 +467,12 @@ describe("GFortran Debian Installer", () => {
       // runner images: the toolchain repositories fetch fine, but an
       // unrelated pre-baked repository fails the overall update.
       mockedExec.mockImplementation(async (commandLine, args, options) => {
+        if (commandLine === "apt-cache" && args?.[0] === "policy") {
+          options?.listeners?.stdout?.(
+            Buffer.from(`${args[1]}:\n  Candidate: ${revision}\n`),
+          );
+          return 0;
+        }
         if (commandLine === "gfortran" && args?.[0] === "--version") {
           options?.listeners?.stdout?.(
             Buffer.from("GNU Fortran (Ubuntu) 14.2.0"),
@@ -573,7 +582,7 @@ describe("GFortran Debian Installer", () => {
             Buffer.from(
               policyCalls === 1
                 ? "gfortran-16:\n  Candidate: (none)\n"
-                : `gfortran-16:\n  Candidate: ${revision}\n`,
+                : "gfortran-16:\n  Candidate: 16.2.0-3ubuntu1\n",
             ),
           );
           return 0;
@@ -638,7 +647,19 @@ describe("GFortran Debian Installer", () => {
         });
 
       let updateAttempts = 0;
+      let policyCalls = 0;
       mockedExec.mockImplementation(async (commandLine, args, options) => {
+        if (commandLine === "apt-cache" && args?.[0] === "policy") {
+          policyCalls++;
+          options?.listeners?.stdout?.(
+            Buffer.from(
+              policyCalls === 1
+                ? "gfortran-16:\n  Candidate: (none)\n"
+                : "gfortran-16:\n  Candidate: 16.2.0-3ubuntu1\n",
+            ),
+          );
+          return 0;
+        }
         if (commandLine === "gfortran" && args?.[0] === "--version") {
           options?.listeners?.stdout?.(
             Buffer.from("GNU Fortran (Ubuntu) 16.0.0"),
@@ -783,8 +804,6 @@ describe("GFortran Debian Installer", () => {
     });
 
     it.each([
-      ["package has no candidate", "gfortran-14:\n  Candidate: (none)\n", 0, 0],
-      ["package cannot be queried", "", 100, 0],
       [
         "download list cannot be read",
         `gfortran-14:\n  Candidate: ${revision}\n`,
@@ -996,7 +1015,13 @@ describe("GFortran Debian Installer", () => {
 
     it("retries apt-get install on failure and eventually succeeds", async () => {
       let attempts = 0;
-      mockedExec.mockImplementation(async (cmd, args) => {
+      mockedExec.mockImplementation(async (cmd, args, options) => {
+        if (cmd === "apt-cache" && args?.[0] === "policy") {
+          options?.listeners?.stdout?.(
+            Buffer.from(`${args[1]}:\n  Candidate: ${revision}\n`),
+          );
+          return 0;
+        }
         if (
           cmd === "sudo" &&
           args?.includes("apt-get") &&
@@ -1092,6 +1117,106 @@ describe("GFortran Debian Installer", () => {
 
     it("exports environment variables", async () => {
       await installDebian(baseInputs);
+    });
+  });
+
+  describe("isReleaseCandidate", () => {
+    it.each([
+      ["14", "14.2.0-4ubuntu2~24.04", true],
+      ["16", "16.2.0-3ubuntu1", true],
+      ["16", "16-20260315-1ubuntu1~24~ppa1", false],
+      ["16", undefined, false],
+      ["1", "11.4.0-1ubuntu1", false],
+    ])("isReleaseCandidate(%p, %p) => %p", (major, candidate, expected) => {
+      expect(isReleaseCandidate(major, candidate)).toBe(expected);
+    });
+  });
+
+  describe("Linuxbrew fallback", () => {
+    const brew = "/home/linuxbrew/.linuxbrew/bin/brew";
+    const brewPrefixDir = "/home/linuxbrew/.linuxbrew";
+
+    function mockBrew(policyOutput: (pkg: string) => string): void {
+      mockedExec.mockImplementation(async (commandLine, args, options) => {
+        if (commandLine === "apt-cache" && args?.[0] === "policy") {
+          options?.listeners?.stdout?.(Buffer.from(policyOutput(args[1])));
+          return 0;
+        }
+        if (commandLine === brew && args?.[0] === "--prefix") {
+          options?.listeners?.stdout?.(Buffer.from(brewPrefixDir));
+        }
+        if (
+          commandLine.startsWith(brewPrefixDir) &&
+          args?.[0] === "--version"
+        ) {
+          options?.listeners?.stdout?.(
+            Buffer.from("GNU Fortran (Homebrew GCC) 16.2.0"),
+          );
+        }
+        return 0;
+      });
+    }
+
+    it("uses Linuxbrew when apt only has a pre-release snapshot", async () => {
+      mockBrew((pkg) => `${pkg}:\n  Candidate: 16-20260315-1ubuntu1~24~ppa1\n`);
+
+      const result = await installDebian({
+        ...baseInputs,
+        version: "16",
+        osVersion: "24.04",
+      });
+
+      expect(mockedExec).toHaveBeenCalledWith(
+        brew,
+        ["install", "gcc@16"],
+        expect.objectContaining({ ignoreReturnCode: true }),
+      );
+      expect(mockedExec).toHaveBeenCalledWith(
+        brew,
+        ["install", "binutils"],
+        expect.anything(),
+      );
+      expect(mockedExec).toHaveBeenCalledWith("ln", [
+        "-sf",
+        expect.stringContaining("gfortran-16"),
+        expect.stringContaining("bin/gfortran"),
+      ]);
+      expect(result).toMatchObject({
+        fc: expect.stringContaining("gfortran-16"),
+        cc: expect.stringContaining("gcc-16"),
+        cxx: expect.stringContaining("g++-16"),
+        cacheHit: false,
+      });
+    });
+
+    it("uses Linuxbrew when apt has no candidate at all", async () => {
+      mockBrew((pkg) => `${pkg}:\n  Candidate: (none)\n`);
+
+      const result = await installDebian(baseInputs);
+
+      expect(mockedExec).toHaveBeenCalledWith(
+        brew,
+        ["install", "gcc@14"],
+        expect.anything(),
+      );
+      expect(mockedExec).not.toHaveBeenCalledWith(
+        brew,
+        ["install", "binutils"],
+        expect.anything(),
+      );
+      expect(result.fc).toContain("gfortran-14");
+    });
+
+    it("uses Linuxbrew for gcc 9 on ARM64", async () => {
+      mockBrew((pkg) => `${pkg}:\n  Candidate: (none)\n`);
+
+      await installDebian({ ...baseInputs, version: "9", arch: Arch.ARM64 });
+
+      expect(mockedExec).toHaveBeenCalledWith(
+        brew,
+        ["install", "gcc@9"],
+        expect.anything(),
+      );
     });
   });
 });

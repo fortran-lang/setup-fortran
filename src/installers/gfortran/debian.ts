@@ -17,9 +17,24 @@ import {
 // Make sure the versions are always in descending order. The first one will be
 // used as the default if no version was specified by the user.
 export const SUPPORTED_VERSIONS = {
-  [Arch.X64]: ["16", "15", "14", "13", "12", "11"],
-  [Arch.ARM64]: ["16", "15", "14", "13", "12", "11"],
+  [Arch.X64]: ["16", "15", "14", "13", "12", "11", "10", "9"],
+  [Arch.ARM64]: ["16", "15", "14", "13", "12", "11", "10", "9"],
 } as const satisfies Record<Arch, readonly string[]>;
+
+// Linuxbrew is preinstalled on the GitHub Ubuntu runner images.
+const LINUXBREW_PREFIX = "/home/linuxbrew/.linuxbrew";
+
+// apt's candidate for gcc-<major> is a real release when its version starts
+// with the full release (15.2.0-...). Pre-release snapshots start with the
+// major version and a date (16-20260315-...), e.g. gcc-16 on jammy/noble.
+export function isReleaseCandidate(
+  major: string,
+  candidate: string | undefined,
+): boolean {
+  return (
+    candidate !== undefined && new RegExp(`^${major}\\.\\d`).test(candidate)
+  );
+}
 
 const CACHE_SCHEMA_VERSION = "v2";
 
@@ -85,8 +100,7 @@ export async function installDebian(
   // or cleared lists too — no per-release thresholds to maintain.
   await aptGetUpdateWithRetry();
   const baseArchiveCandidate = await candidateVersion(`gfortran-${version}`);
-  const ppaAdded = baseArchiveCandidate === undefined;
-  if (ppaAdded) {
+  if (baseArchiveCandidate === undefined) {
     core.info(
       `GFortran ${version} is not in the base archive; adding ppa:ubuntu-toolchain-r/test...`,
     );
@@ -94,10 +108,22 @@ export async function installDebian(
     await aptGetUpdateWithRetry(true);
   }
 
+  // Prefer apt when it has a real release. A dated snapshot is a preview of
+  // the next GCC and not what pinning a major version should install, so it
+  // falls back to Linuxbrew; so does a version apt does not carry at all.
+  const revision = await candidateVersion(`gfortran-${version}`);
+  if (!isReleaseCandidate(version, revision)) {
+    core.info(
+      revision === undefined
+        ? `No apt candidate for gfortran-${version}; installing via Linuxbrew instead.`
+        : `apt only offers ${revision} for gfortran-${version}, which is a pre-release snapshot; installing via Linuxbrew instead.`,
+    );
+    return installLinuxBrew(inputs, version);
+  }
+
   // APT expects this directory to exist beneath its archive directory.
   fs.mkdirSync(path.join(cacheDir, "partial"), { recursive: true });
 
-  const revision = await candidateVersion(`gfortran-${version}`);
   const plan = await downloadPlan(packages, cacheDir);
   const cacheKey =
     revision && plan && plan.files > 0
@@ -184,6 +210,108 @@ export async function installDebian(
     cacheHit: cacheUsed,
   };
   return result;
+}
+
+function linuxBrewEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined) env[key] = value;
+  }
+  const bin = path.posix.join(LINUXBREW_PREFIX, "bin");
+  env.PATH = [bin, env.PATH].filter(Boolean).join(":");
+  env.HOMEBREW_NO_AUTO_UPDATE = "1";
+  return env;
+}
+
+// Installs gfortran from Homebrew on Linux. Used when apt carries no release
+// for the requested major (a preview snapshot only, or nothing at all).
+async function installLinuxBrew(
+  inputs: Inputs,
+  version: string,
+): Promise<InstallationResult> {
+  core.info(
+    `Installing GFortran ${version} on Linux (${inputs.arch}) via Linuxbrew...`,
+  );
+  const brew = path.posix.join(LINUXBREW_PREFIX, "bin", "brew");
+  core.addPath(path.posix.join(LINUXBREW_PREFIX, "bin"));
+
+  await brewInstallWithRetry(brew, `gcc@${version}`);
+
+  if (parseInt(version, 10) >= 15) {
+    // GCC 15+ needs a newer assembler than the runner's system binutils.
+    await brewInstallWithRetry(brew, "binutils");
+    const binutilsPrefix = await brewPrefix(brew, "binutils");
+    core.addPath(path.posix.join(binutilsPrefix, "bin"));
+  }
+
+  const brewPrefixDir = await brewPrefix(brew);
+  const binDir = path.posix.join(brewPrefixDir, "bin");
+  const fc = path.posix.join(binDir, `gfortran-${version}`);
+  const cc = path.posix.join(binDir, `gcc-${version}`);
+  const cxx = path.posix.join(binDir, `g++-${version}`);
+
+  // A build dependency may have linked an unversioned driver from another GCC;
+  // point the unversioned names at the version the user asked for.
+  for (const [driver, target] of [
+    ["gfortran", fc],
+    ["gcc", cc],
+    ["g++", cxx],
+  ] as const) {
+    await exec.exec("ln", ["-sf", target, path.posix.join(binDir, driver)]);
+  }
+
+  const resolvedVersion = await resolveBrewVersion(fc);
+  core.info(
+    `GFortran ${resolvedVersion} installed successfully via Linuxbrew.`,
+  );
+  return { version: resolvedVersion, fc, cc, cxx, cacheHit: false };
+}
+
+async function brewInstallWithRetry(
+  brew: string,
+  formula: string,
+  maxAttempts = 3,
+): Promise<void> {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const exitCode = await exec.exec(brew, ["install", formula], {
+      ignoreReturnCode: true,
+      env: linuxBrewEnv(),
+    });
+    if (exitCode === 0) return;
+
+    if (attempt === maxAttempts) {
+      throw new Error(
+        `brew install ${formula} failed after ${maxAttempts.toString()} attempts.`,
+      );
+    }
+
+    const delaySeconds = attempt * 15;
+    core.info(
+      `brew install ${formula} failed (attempt ${attempt.toString()}/${maxAttempts.toString()}), retrying in ${delaySeconds.toString()}s...`,
+    );
+    await new Promise((resolve) => setTimeout(resolve, delaySeconds * 1000));
+  }
+}
+
+async function brewPrefix(brew: string, formula?: string): Promise<string> {
+  let output = "";
+  await exec.exec(
+    brew,
+    formula === undefined ? ["--prefix"] : ["--prefix", formula],
+    {
+      env: linuxBrewEnv(),
+      listeners: { stdout: (data: Buffer) => (output += data.toString()) },
+    },
+  );
+  return output.trim();
+}
+
+async function resolveBrewVersion(fc: string): Promise<string> {
+  let output = "";
+  await exec.exec(fc, ["--version"], {
+    listeners: { stdout: (data: Buffer) => (output += data.toString()) },
+  });
+  return output.trim();
 }
 
 async function aptGetInstallWithRetry(
