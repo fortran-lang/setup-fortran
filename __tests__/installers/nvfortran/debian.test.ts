@@ -231,40 +231,6 @@ describe("installDebian nvfortran", () => {
     );
   });
 
-  it("refreshes the full apt index before configuring NVIDIA's repo", async () => {
-    await installDebian(baseInputs);
-
-    const callIndex = (predicate: (args: string[] | undefined) => boolean) =>
-      mockedExec.mock.calls.findIndex(
-        ([, args]) => Array.isArray(args) && predicate(args as string[]),
-      );
-    const isUpdate = (args: string[] | undefined): args is string[] =>
-      Array.isArray(args) &&
-      args.includes("apt-get") &&
-      args.includes("update");
-    const clearLists = callIndex(
-      (args) => args?.[0] === "rm" && args.includes("/var/lib/apt/lists"),
-    );
-    const fullUpdate = callIndex(
-      (args) => isUpdate(args) && !args.some((a) => a.startsWith("Dir::Etc")),
-    );
-    const writeSourceList = callIndex(
-      (args) => args?.[0] === "-c" && String(args?.[1]).startsWith("echo 'deb"),
-    );
-    const scopedUpdate = callIndex(
-      (args) =>
-        isUpdate(args) &&
-        args.includes("Dir::Etc::SourceList=sources.list.d/nvhpc.list") &&
-        args.includes("Dir::Etc::SourceParts=-"),
-    );
-
-    expect(clearLists).toBeGreaterThanOrEqual(0);
-    expect(clearLists).toBeLessThan(fullUpdate);
-    expect(fullUpdate).toBeGreaterThanOrEqual(0);
-    expect(fullUpdate).toBeLessThan(writeSourceList);
-    expect(writeSourceList).toBeLessThan(scopedUpdate);
-  });
-
   it("allows 25 minutes for the nvhpc apt install", async () => {
     await installDebian(baseInputs);
 
@@ -605,16 +571,6 @@ describe("installDebian nvfortran", () => {
       ]);
       expect(mockedExec).toHaveBeenCalledWith(
         "sudo",
-        expect.arrayContaining([
-          "apt-get",
-          "install",
-          "libnl-route-3-200",
-          "libnl-3-200",
-        ]),
-        expect.objectContaining({ ignoreReturnCode: true }),
-      );
-      expect(mockedExec).toHaveBeenCalledWith(
-        "sudo",
         expect.arrayContaining(["apt-get", "install", "nvhpc-26-11ng-beta"]),
       );
       expect(mockedGetExecOutput).toHaveBeenCalledWith(
@@ -655,79 +611,10 @@ describe("installDebian nvfortran", () => {
       );
     });
 
-    it("fails with diagnostics when the libnl dependency cannot be installed", async () => {
-      mockedExec.mockImplementation(async (commandLine, args) => {
-        if (
-          commandLine === "sudo" &&
-          args?.includes("apt-get") &&
-          args?.includes("install") &&
-          args?.includes("libnl-route-3-200")
-        ) {
-          return 1;
-        }
-        return 0;
-      });
-
-      await expect(installDebianNg(ngInputs)).rejects.toThrow(
-        /Could not install libnl-route-3-200/,
-      );
-      expect(mockedExec).toHaveBeenCalledWith(
-        "apt-cache",
-        ["policy", "libnl-route-3-200", "libnl-3-200"],
-        expect.anything(),
-      );
-      expect(mockedExec).toHaveBeenCalledWith(
-        "dpkg-query",
-        ["-W", "libnl-route-3-200", "libnl-3-200"],
-        expect.anything(),
-      );
-      expect(mockedExec).toHaveBeenCalledWith(
-        "dpkg",
-        ["--print-architecture"],
-        expect.anything(),
-      );
-    });
-
     it("rejects versions without a package mapping", async () => {
       await expect(
         installDebianNg({ ...ngInputs, version: "26.9ng" }),
       ).rejects.toThrow(/not supported on linux/);
-    });
-
-    it("refreshes the full apt index before configuring NVIDIA's repo", async () => {
-      mockNgPackages();
-
-      await installDebianNg(ngInputs);
-
-      const callIndex = (predicate: (args: string[] | undefined) => boolean) =>
-        mockedExec.mock.calls.findIndex(
-          ([, args]) => Array.isArray(args) && predicate(args as string[]),
-        );
-      const isUpdate = (args: string[] | undefined): args is string[] =>
-        Array.isArray(args) &&
-        args.includes("apt-get") &&
-        args.includes("update");
-      const clearLists = callIndex(
-        (args) => args?.[0] === "rm" && args.includes("/var/lib/apt/lists"),
-      );
-      const fullUpdate = callIndex(
-        (args) => isUpdate(args) && !args.some((a) => a.startsWith("Dir::Etc")),
-      );
-      const writeSourceList = callIndex((args) =>
-        String(args?.[1]).includes("nvhpc-ng.list"),
-      );
-      const scopedUpdate = callIndex(
-        (args) =>
-          isUpdate(args) &&
-          args.includes("Dir::Etc::SourceList=sources.list.d/nvhpc-ng.list") &&
-          args.includes("Dir::Etc::SourceParts=-"),
-      );
-
-      expect(clearLists).toBeGreaterThanOrEqual(0);
-      expect(clearLists).toBeLessThan(fullUpdate);
-      expect(fullUpdate).toBeGreaterThanOrEqual(0);
-      expect(fullUpdate).toBeLessThan(writeSourceList);
-      expect(writeSourceList).toBeLessThan(scopedUpdate);
     });
   });
 });

@@ -104420,39 +104420,6 @@ async function execWithRetry(command, args, maxRetries = 5, delayMs = 5000) {
         }
     }
 }
-// Refresh the image's own apt index. The scoped update used elsewhere only
-// refreshes the third-party repository, so a missing system dependency (e.g.
-// libnl-route-3-200 on 22.04) would otherwise make the package install fail.
-// The cached lists are cleared first: an unchanged InRelease makes apt report
-// "Hit" and keep its existing Packages lists, which on the 22.04 image lack
-// the base jammy pocket. Unrelated repositories on the image can be broken,
-// hence the tolerated failure.
-async function refreshFullAptIndex() {
-    info("Refreshing the full apt index...");
-    try {
-        await exec("sudo", ["rm", "-rf", "/var/lib/apt/lists"]);
-        await exec("sudo", ["mkdir", "-p", "/var/lib/apt/lists/partial"]);
-        await exec("sudo", [
-            "rm",
-            "-f",
-            "/var/cache/apt/pkgcache.bin",
-            "/var/cache/apt/srcpkgcache.bin",
-        ]);
-        await execWithRetry("sudo", [
-            "timeout",
-            "--signal=TERM",
-            "--kill-after=10s",
-            "5m",
-            "apt-get",
-            "update",
-            "-y",
-            ...APT_NETWORK_OPTIONS,
-        ], 3, 10_000);
-    }
-    catch (error) {
-        info(`Full apt-get update failed (${String(error)}); continuing with the NVIDIA-scoped index.`);
-    }
-}
 async function runWithRetry(description, fn, maxAttempts = 2, delayMs = 15_000) {
     let lastError;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -104602,7 +104569,6 @@ async function nvfortran_debian_installDebian(inputs) {
         }
         else {
             const pkgName = `nvhpc-${version.replace(".", "-")}`;
-            await refreshFullAptIndex();
             try {
                 info("Adding NVIDIA HPC SDK apt repository...");
                 const curlCmd = `curl ${CURL_RETRY_ARGS.join(" ")} https://developer.download.nvidia.com/hpc-sdk/ubuntu/DEB-GPG-KEY-NVIDIA-HPC-SDK | sudo gpg --batch --yes --dearmor -o /usr/share/keyrings/nvidia-hpcsdk-archive-keyring.gpg`;
@@ -104680,9 +104646,6 @@ async function installDebianNg(inputs) {
     info(`Installing nvfortran-ng ${version} on Linux (${inputs.arch})...`);
     if (inputs.cleanupDisk)
         await cleanupDisk();
-    // Refresh the image's own index before NVIDIA's repository is configured;
-    // the scoped update below then only refreshes NVIDIA's index.
-    await refreshFullAptIndex();
     info("Adding NVIDIA HPC SDK NG apt repository...");
     const repoUrl = `https://developer.download.nvidia.com/hpc-sdk/ngbeta/ubuntu/${aptArch}`;
     const keyring = "/usr/share/keyrings/nvidia-hpcsdk-archive-keyring.gpg";
@@ -104707,49 +104670,6 @@ async function installDebianNg(inputs) {
         ...scopedSourceListOptions(NG_SOURCE_LIST_FILE),
         ...APT_NETWORK_OPTIONS,
     ], 3, 10_000);
-    // The NG package depends on libnl, and on some 22.04 images apt reports it
-    // as not installable even though it is present. Install it explicitly so a
-    // failure names the dependency instead of hiding inside the package's
-    // dependency tree.
-    info("Installing libnl system dependencies...");
-    let dependencyOutput = "";
-    const dependencyExitCode = await exec("sudo", [
-        "timeout",
-        "--signal=TERM",
-        "--kill-after=30s",
-        "5m",
-        "apt-get",
-        "install",
-        "-y",
-        ...APT_NETWORK_OPTIONS,
-        "--no-install-recommends",
-        "libnl-route-3-200",
-        "libnl-3-200",
-    ], {
-        ignoreReturnCode: true,
-        listeners: {
-            stdout: (data) => (dependencyOutput += data.toString()),
-            stderr: (data) => (dependencyOutput += data.toString()),
-        },
-    });
-    if (dependencyExitCode !== 0) {
-        info(dependencyOutput.trim());
-        await exec("apt-cache", ["policy", "libnl-route-3-200", "libnl-3-200"], { ignoreReturnCode: true });
-        await exec("dpkg-query", ["-W", "libnl-route-3-200", "libnl-3-200"], {
-            ignoreReturnCode: true,
-        });
-        await exec("bash", ["-c", "ls -la /var/lib/apt/lists | head -20"], {
-            ignoreReturnCode: true,
-        });
-        await exec("bash", [
-            "-c",
-            "apt-config dump | grep -iE 'Dir::State|Architectures|IndexTargets' | head -30",
-        ], { ignoreReturnCode: true });
-        await exec("dpkg", ["--print-architecture"], {
-            ignoreReturnCode: true,
-        });
-        throw new Error(`Could not install libnl-route-3-200/libnl-3-200 (exit code ${dependencyExitCode.toString()}).`);
-    }
     info(`Installing apt package ${release.aptPackage}...`);
     await exec("sudo", [
         "timeout",
