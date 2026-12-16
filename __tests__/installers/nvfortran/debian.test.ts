@@ -600,6 +600,16 @@ describe("installDebian nvfortran", () => {
       ]);
       expect(mockedExec).toHaveBeenCalledWith(
         "sudo",
+        expect.arrayContaining([
+          "apt-get",
+          "install",
+          "libnl-route-3-200",
+          "libnl-3-200",
+        ]),
+        expect.objectContaining({ ignoreReturnCode: true }),
+      );
+      expect(mockedExec).toHaveBeenCalledWith(
+        "sudo",
         expect.arrayContaining(["apt-get", "install", "nvhpc-26-11ng-beta"]),
       );
       expect(mockedGetExecOutput).toHaveBeenCalledWith(
@@ -637,6 +647,34 @@ describe("installDebian nvfortran", () => {
 
       await expect(installDebianNg(ngInputs)).rejects.toThrow(
         /Could not locate nvfortran/,
+      );
+    });
+
+    it("fails with diagnostics when the libnl dependency cannot be installed", async () => {
+      mockedExec.mockImplementation(async (commandLine, args) => {
+        if (
+          commandLine === "sudo" &&
+          args?.includes("apt-get") &&
+          args?.includes("install") &&
+          args?.includes("libnl-route-3-200")
+        ) {
+          return 1;
+        }
+        return 0;
+      });
+
+      await expect(installDebianNg(ngInputs)).rejects.toThrow(
+        /Could not install libnl-route-3-200/,
+      );
+      expect(mockedExec).toHaveBeenCalledWith(
+        "apt-cache",
+        ["policy", "libnl-route-3-200", "libnl-3-200"],
+        expect.anything(),
+      );
+      expect(mockedExec).toHaveBeenCalledWith(
+        "dpkg-query",
+        ["-W", "libnl-route-3-200", "libnl-3-200"],
+        expect.anything(),
       );
     });
 

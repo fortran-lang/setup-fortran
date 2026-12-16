@@ -601,6 +601,50 @@ export async function installDebianNg(
     10_000,
   );
 
+  // The NG package depends on libnl, and on some 22.04 images apt reports it
+  // as not installable even though it is present. Install it explicitly so a
+  // failure names the dependency instead of hiding inside the package's
+  // dependency tree.
+  core.info("Installing libnl system dependencies...");
+  let dependencyOutput = "";
+  const dependencyExitCode = await exec.exec(
+    "sudo",
+    [
+      "timeout",
+      "--signal=TERM",
+      "--kill-after=30s",
+      "5m",
+      "apt-get",
+      "install",
+      "-y",
+      ...APT_NETWORK_OPTIONS,
+      "--no-install-recommends",
+      "libnl-route-3-200",
+      "libnl-3-200",
+    ],
+    {
+      ignoreReturnCode: true,
+      listeners: {
+        stdout: (data: Buffer) => (dependencyOutput += data.toString()),
+        stderr: (data: Buffer) => (dependencyOutput += data.toString()),
+      },
+    },
+  );
+  if (dependencyExitCode !== 0) {
+    core.info(dependencyOutput.trim());
+    await exec.exec(
+      "apt-cache",
+      ["policy", "libnl-route-3-200", "libnl-3-200"],
+      { ignoreReturnCode: true },
+    );
+    await exec.exec("dpkg-query", ["-W", "libnl-route-3-200", "libnl-3-200"], {
+      ignoreReturnCode: true,
+    });
+    throw new Error(
+      `Could not install libnl-route-3-200/libnl-3-200 (exit code ${dependencyExitCode.toString()}).`,
+    );
+  }
+
   core.info(`Installing apt package ${release.aptPackage}...`);
   await exec.exec("sudo", [
     "timeout",
