@@ -2,6 +2,7 @@ import * as exec from "@actions/exec";
 import * as core from "@actions/core";
 import * as path from "path";
 import * as fs from "fs";
+import { execFileSync } from "child_process";
 import {
   Compiler,
   ROLLING_RELEASE,
@@ -11,6 +12,8 @@ import {
 } from "./types";
 import { MSYS2_ROOT } from "./setup_msys2";
 import {
+  cxxTooOldForSdkHeaders,
+  macosSdkMajor,
   parseBundledClangMajor,
   windowsFlangCxxSkipReason,
 } from "./integration_skips";
@@ -73,6 +76,25 @@ function getCppFlags(compiler: Compiler, isWindows: boolean): string[] {
   if ((compiler === Compiler.IFX || compiler === Compiler.IFort) && isWindows)
     return ["-fpp"];
   return [];
+}
+
+// `xcrun --show-sdk-version` reports the selected SDK's version (e.g. "26.2");
+// SDKROOT itself usually points at an unversioned MacOSX.sdk. Probed lazily
+// once per run.
+let sdkMajor: number | undefined;
+let sdkMajorProbed = false;
+function currentMacosSdkMajor(): number | undefined {
+  if (!sdkMajorProbed) {
+    sdkMajorProbed = true;
+    try {
+      sdkMajor = macosSdkMajor(
+        execFileSync("xcrun", ["--show-sdk-version"], { encoding: "utf8" }),
+      );
+    } catch {
+      sdkMajor = undefined;
+    }
+  }
+  return sdkMajor;
 }
 
 // Major version of the companion C++ compiler: from the basename suffix
@@ -169,10 +191,20 @@ function getCxxLinkFlags(
   glibcVersion?: number,
   nvcxxVersion?: NvcxxVersion,
 ): { flags: string[]; skip?: string } {
+  // Clang < 19 cannot parse the macOS 26 SDK's libc++ headers (they use
+  // __builtin_clzg/__builtin_ctzg); the SDK version, not the host OS, decides
+  // which headers are in play. SDKROOT is usually an unversioned MacOSX.sdk,
+  // so ask xcrun for the version.
+  const cxxName = path.basename(process.env.CXX ?? "");
+  const tooOldForSdkHeaders = cxxTooOldForSdkHeaders(
+    companionMajor(process.env.CXX),
+    cxxName.startsWith("clang"),
+    platform === OS.MacOS ? currentMacosSdkMajor() : undefined,
+  );
   if (
     compiler === Compiler.GFortran &&
     platform === OS.MacOS &&
-    companionMajor(process.env.CXX) < 13
+    tooOldForSdkHeaders
   ) {
     return {
       flags: [],

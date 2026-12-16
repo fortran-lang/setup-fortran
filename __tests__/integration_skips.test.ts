@@ -1,4 +1,6 @@
 import {
+  cxxTooOldForSdkHeaders,
+  macosSdkMajor,
   parseBundledClangMajor,
   windowsFlangCxxSkipReason,
   type WindowsFlangCxxContext,
@@ -34,6 +36,42 @@ describe("parseBundledClangMajor", () => {
     ).toBeUndefined();
     expect(parseBundledClangMajor("/usr/bin/clang++")).toBeUndefined();
     expect(parseBundledClangMajor(undefined)).toBeUndefined();
+  });
+});
+
+describe("macosSdkMajor", () => {
+  it.each([
+    ["26.2", 26],
+    ["26", 26],
+    [" 26.0", 26],
+    ["15.2", 15],
+  ])("reads the SDK major from %p", (sdkVersion, expected) => {
+    expect(macosSdkMajor(sdkVersion)).toBe(expected);
+  });
+
+  it("returns undefined for missing or unrecognizable versions", () => {
+    expect(macosSdkMajor(undefined)).toBeUndefined();
+    expect(macosSdkMajor("")).toBeUndefined();
+    expect(macosSdkMajor("unknown")).toBeUndefined();
+  });
+});
+
+describe("cxxTooOldForSdkHeaders", () => {
+  it("skips any companion older than 13 regardless of SDK", () => {
+    expect(cxxTooOldForSdkHeaders(12, true, 15)).toBe(true);
+    expect(cxxTooOldForSdkHeaders(12, false, undefined)).toBe(true);
+  });
+
+  it("skips clang 13-18 only with the macOS 26 SDK", () => {
+    expect(cxxTooOldForSdkHeaders(18, true, 26)).toBe(true);
+    expect(cxxTooOldForSdkHeaders(18, true, 15)).toBe(false);
+    expect(cxxTooOldForSdkHeaders(18, true, undefined)).toBe(false);
+  });
+
+  it("does not skip clang 19+ or non-clang companions", () => {
+    expect(cxxTooOldForSdkHeaders(19, true, 26)).toBe(false);
+    expect(cxxTooOldForSdkHeaders(23, true, 26)).toBe(false);
+    expect(cxxTooOldForSdkHeaders(14, false, 26)).toBe(false);
   });
 });
 

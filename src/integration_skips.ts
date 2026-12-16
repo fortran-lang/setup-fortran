@@ -18,6 +18,38 @@ export function parseBundledClangMajor(
   return match ? parseInt(match[1], 10) : undefined;
 }
 
+/**
+ * Major version of a macOS SDK version string ("26.2" -> 26), as reported by
+ * `xcrun --show-sdk-version`. SDKROOT usually ends in an unversioned
+ * `MacOSX.sdk`, so the path cannot be used. The SDK, not the host OS version,
+ * determines which libc++ headers the C++ companion has to parse.
+ */
+export function macosSdkMajor(
+  sdkVersion: string | undefined,
+): number | undefined {
+  const match = /^\s*(\d+)/.exec(sdkVersion ?? "");
+  return match ? parseInt(match[1], 10) : undefined;
+}
+
+/**
+ * Whether the C++ companion is too old for the SDK's libc++ headers:
+ * - any companion older than 13 cannot parse the headers at all;
+ * - clang 13-18 cannot parse the macOS 26 SDK headers, which use
+ *   `__builtin_clzg`/`__builtin_ctzg` (added in Clang 19).
+ * GNU g++ companions do not use the libc++ headers and are unaffected by the
+ * second rule.
+ */
+export function cxxTooOldForSdkHeaders(
+  companionMajor: number,
+  isClang: boolean,
+  sdkMajor: number | undefined,
+): boolean {
+  if (companionMajor < 13) return true;
+  return (
+    isClang && companionMajor < 19 && sdkMajor !== undefined && sdkMajor >= 26
+  );
+}
+
 export interface WindowsFlangCxxContext {
   isWindows: boolean;
   isFlang: boolean;
