@@ -104640,6 +104640,26 @@ async function installDebianNg(inputs) {
     info(`Installing nvfortran-ng ${version} on Linux (${inputs.arch})...`);
     if (inputs.cleanupDisk)
         await cleanupDisk();
+    // The scoped update below only refreshes NVIDIA's index, while the image's
+    // own index may lack a dependency (e.g. libnl-route-3-200 on 22.04). Refresh
+    // it fully before NVIDIA's repository is even configured; unrelated
+    // repositories on the image can be broken, hence the tolerated failure.
+    info("Refreshing the full apt index...");
+    try {
+        await execWithRetry("sudo", [
+            "timeout",
+            "--signal=TERM",
+            "--kill-after=10s",
+            "5m",
+            "apt-get",
+            "update",
+            "-y",
+            ...APT_NETWORK_OPTIONS,
+        ], 3, 10_000);
+    }
+    catch (error) {
+        info(`Full apt-get update failed (${String(error)}); continuing with the NVIDIA-scoped index.`);
+    }
     info("Adding NVIDIA HPC SDK NG apt repository...");
     const repoUrl = `https://developer.download.nvidia.com/hpc-sdk/ngbeta/ubuntu/${aptArch}`;
     const keyring = "/usr/share/keyrings/nvidia-hpcsdk-archive-keyring.gpg";

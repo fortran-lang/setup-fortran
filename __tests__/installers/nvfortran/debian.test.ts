@@ -616,5 +616,36 @@ describe("installDebian nvfortran", () => {
         installDebianNg({ ...ngInputs, version: "26.9ng" }),
       ).rejects.toThrow(/not supported on linux/);
     });
+
+    it("refreshes the full apt index before configuring NVIDIA's repo", async () => {
+      mockNgPackages();
+
+      await installDebianNg(ngInputs);
+
+      const callIndex = (predicate: (args: string[] | undefined) => boolean) =>
+        mockedExec.mock.calls.findIndex(
+          ([, args]) => Array.isArray(args) && predicate(args as string[]),
+        );
+      const isUpdate = (args: string[] | undefined): args is string[] =>
+        Array.isArray(args) &&
+        args.includes("apt-get") &&
+        args.includes("update");
+      const fullUpdate = callIndex(
+        (args) => isUpdate(args) && !args.some((a) => a.startsWith("Dir::Etc")),
+      );
+      const writeSourceList = callIndex((args) =>
+        String(args?.[1]).includes("nvhpc-ng.list"),
+      );
+      const scopedUpdate = callIndex(
+        (args) =>
+          isUpdate(args) &&
+          args.includes("Dir::Etc::SourceList=sources.list.d/nvhpc-ng.list") &&
+          args.includes("Dir::Etc::SourceParts=-"),
+      );
+
+      expect(fullUpdate).toBeGreaterThanOrEqual(0);
+      expect(fullUpdate).toBeLessThan(writeSourceList);
+      expect(writeSourceList).toBeLessThan(scopedUpdate);
+    });
   });
 });
