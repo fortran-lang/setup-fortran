@@ -219,11 +219,15 @@ async function execWithRetry(
 // Refresh the image's own apt index. The scoped update used elsewhere only
 // refreshes the third-party repository, so a missing system dependency (e.g.
 // libnl-route-3-200 on 22.04) would otherwise make the package install fail.
-// Unrelated repositories on the image can be broken, hence the tolerated
-// failure.
+// The cached lists are cleared first: an unchanged InRelease makes apt report
+// "Hit" and keep its existing Packages lists, which on the 22.04 image lack
+// the base jammy pocket. Unrelated repositories on the image can be broken,
+// hence the tolerated failure.
 async function refreshFullAptIndex(): Promise<void> {
   core.info("Refreshing the full apt index...");
   try {
+    await exec.exec("sudo", ["rm", "-rf", "/var/lib/apt/lists"]);
+    await exec.exec("sudo", ["mkdir", "-p", "/var/lib/apt/lists/partial"]);
     await execWithRetry(
       "sudo",
       [

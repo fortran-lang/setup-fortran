@@ -242,6 +242,9 @@ describe("installDebian nvfortran", () => {
       Array.isArray(args) &&
       args.includes("apt-get") &&
       args.includes("update");
+    const clearLists = callIndex(
+      (args) => args?.[0] === "rm" && args.includes("/var/lib/apt/lists"),
+    );
     const fullUpdate = callIndex(
       (args) => isUpdate(args) && !args.some((a) => a.startsWith("Dir::Etc")),
     );
@@ -255,6 +258,8 @@ describe("installDebian nvfortran", () => {
         args.includes("Dir::Etc::SourceParts=-"),
     );
 
+    expect(clearLists).toBeGreaterThanOrEqual(0);
+    expect(clearLists).toBeLessThan(fullUpdate);
     expect(fullUpdate).toBeGreaterThanOrEqual(0);
     expect(fullUpdate).toBeLessThan(writeSourceList);
     expect(writeSourceList).toBeLessThan(scopedUpdate);
@@ -697,6 +702,9 @@ describe("installDebian nvfortran", () => {
         Array.isArray(args) &&
         args.includes("apt-get") &&
         args.includes("update");
+      const clearLists = callIndex(
+        (args) => args?.[0] === "rm" && args.includes("/var/lib/apt/lists"),
+      );
       const fullUpdate = callIndex(
         (args) => isUpdate(args) && !args.some((a) => a.startsWith("Dir::Etc")),
       );
@@ -710,6 +718,8 @@ describe("installDebian nvfortran", () => {
           args.includes("Dir::Etc::SourceParts=-"),
       );
 
+      expect(clearLists).toBeGreaterThanOrEqual(0);
+      expect(clearLists).toBeLessThan(fullUpdate);
       expect(fullUpdate).toBeGreaterThanOrEqual(0);
       expect(fullUpdate).toBeLessThan(writeSourceList);
       expect(writeSourceList).toBeLessThan(scopedUpdate);
