@@ -33,7 +33,7 @@ Migrating from `v1` requires only a few changes:
 | Input                | Description                                                                                                                                                    | Default    |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | `compiler`           | Compiler to install (`gfortran`, `ifx`, `ifort`, `nvfortran`, `aocc`, `lfortran`, `flang`, `armflang`)                                                         | `gfortran` |
-| `version`            | Compiler version to install. Enclose the version string in quotation marks (e.g. `"2026.1.1"` or `"0.70.1"`). `latest` resolves per compiler and platform; see the notes below the support tables. | `latest`   |
+| `version`            | Compiler version to install. Enclose the version string in quotation marks (e.g. `"2026.1.1"` or `"0.70.1"`). `latest` installs the newest release available for that compiler and platform. | `latest`   |
 | `msystem`            | Windows toolchain environment (`native`, `ucrt64`, `clang64`, `clangarm64`)                                                                                    | `native`   |
 | `cleanup-disk`       | Free up disk space by removing large pre-installed toolkits during `nvfortran` setup (`true`, `false`)                                                         | `false`    |
 | `update-environment` | Whether to export toolchain environment variables (`FC`, `CC`, `CXX`, `FPM_*`, `F77`, `F90`, `FORTRAN_COMPILER`) into the runner environment (`true`, `false`) | `true`     |
@@ -43,10 +43,9 @@ Migrating from `v1` requires only a few changes:
 
 ### `gfortran`
 
-| Version | ubuntu-26.04 | ubuntu-24.04 | ubuntu-22.04 | ubuntu-26.04-arm | ubuntu-24.04-arm | ubuntu-22.04-arm | macos-26 | macos-26-intel | macos-15 | macos-15-intel | windows-2025 | windows-2022 | windows-2025 (ucrt64) | windows-2022 (ucrt64) |
-| ------- | ------------ | ------------ | ------------ | ---------------- | ---------------- | ---------------- | -------- | -------------- | -------- | -------------- | ------------ | ------------ | --------------------- | --------------------- |
-| latest  | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                | ✓        | ✓              | ✓        | ✓              | ✓            | ✓            | ✓                     | ✓                     |
-| 16      | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                | ✓        | ✓              | ✓        | ✓              | ✓            | ✓            |                       |                       |
+| Version | ubuntu-26.04 | ubuntu-24.04 | ubuntu-22.04 | ubuntu-26.04-arm | ubuntu-24.04-arm | ubuntu-22.04-arm | macos-26 | macos-26-intel | macos-15 | macos-15-intel | windows-2025 | windows-2022 | windows-2025 (ucrt64)* | windows-2022 (ucrt64)* |
+| ------- | ------------ | ------------ | ------------ | ---------------- | ---------------- | ---------------- | -------- | -------------- | -------- | -------------- | ------------ | ------------ | ---------------------- | ---------------------- |
+| 16      | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                | ✓        | ✓              | ✓        | ✓              | ✓            | ✓            |                        |                        |
 | 15      | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                | ✓        | ✓              | ✓        | ✓              | ✓            | ✓            |                       |                       |
 | 14      | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                | ✓        | ✓              | ✓        | ✓              | ✓            | ✓            |                       |                       |
 | 13      | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                | ✓        | ✓              | ✓        | ✓              | ✓            | ✓            |                       |                       |
@@ -54,8 +53,10 @@ Migrating from `v1` requires only a few changes:
 | 11      | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                | ✓        | ✓              | ✓        | ✓              | ✓            | ✓            |                       |                       |
 | 10      | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                |          | ✓              |          | ✓              | ✓            | ✓            |                       |                       |
 | 9       | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                |          | ✓              |          | ✓              | ✓            | ✓            |                       |                       |
-| 8       |              |              |              |                  |                  |                  |          |                |          |                | ✓            | ✓            |                       |                       |
-| 7       |              |              |              |                  |                  |                  |          | ✓              |          | ✓              |              |              |                       |                       |
+| 8       |              |              |              |                  |                  |                  |          |                |          |                | ✓            | ✓            |                        |                        |
+| 7       |              |              |              |                  |                  |                  |          | ✓              |          | ✓              |              |              |                        |                        |
+
+\* A rolling release from MSYS2/pacman is installed when `version` is `latest` or omitted.
 
 ---
 
@@ -63,7 +64,6 @@ Migrating from `v1` requires only a few changes:
 
 | Version  | ubuntu-26.04 | ubuntu-24.04 | ubuntu-22.04 | windows-2025 | windows-2022 |
 | -------- | ------------ | ------------ | ------------ | ------------ | ------------ |
-| latest   | ✓            | ✓            | ✓            | ✓            | ✓            |
 | 2026.2.1 |              |              |              | ✓            | ✓            |
 | 2026.2   | ✓            | ✓            | ✓            | ✓            | ✓            |
 | 2026.1.1 |              |              |              | ✓            | ✓            |
@@ -132,7 +132,6 @@ Notes:
 
 | Version  | ubuntu-26.04 | ubuntu-24.04 | ubuntu-22.04 | macos-26 | macos-15 | macos-26-intel | macos-15-intel | windows-2025 | windows-2022 |
 | -------- | ------------ | ------------ | ------------ | -------- | -------- | -------------- | -------------- | ------------ | ------------ |
-| latest   | ✓            | ✓            | ✓            | ✓        | ✓        | ✓              | ✓              | ✓            | ✓            |
 | 2021.13  | ✓            | ✓            | ✓            |          |          |                |                | ✓            | ✓            |
 | 2021.12  | ✓            | ✓            | ✓            |          |          |                |                | ✓            | ✓            |
 | 2021.11  | ✓            | ✓            | ✓            |          |          |                |                | ✓            | ✓            |
@@ -163,7 +162,6 @@ Notes:
 
 | Version | ubuntu-26.04 | ubuntu-24.04 | ubuntu-22.04 | ubuntu-26.04-arm | ubuntu-24.04-arm | ubuntu-22.04-arm |
 | ------- | ------------ | ------------ | ------------ | ---------------- | ---------------- | ---------------- |
-| latest  | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                |
 | 26.11   | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                |
 | 26.9    | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                |
 | 26.5    | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                |
@@ -211,7 +209,6 @@ Notes:
 
 | Version | ubuntu-26.04 | ubuntu-24.04 | ubuntu-22.04 |
 | ------- | ------------ | ------------ | ------------ |
-| latest  | ✓            | ✓            | ✓            |
 | 6.0     | ✓            | ✓            | ✓            |
 | 5.2     | ✓            | ✓            | ✓            |
 | 5.1     | ✓            | ✓            | ✓            |
@@ -223,9 +220,8 @@ Notes:
 
 ### `lfortran`
 
-| Version | ubuntu-26.04 | ubuntu-24.04 | ubuntu-22.04 | ubuntu-26.04-arm | ubuntu-24.04-arm | ubuntu-22.04-arm | macos-26 | macos-26-intel | macos-15 | macos-15-intel | windows-2025 | windows-2022 | windows-2025 (ucrt64) | windows-2022 (ucrt64) | windows-2025 (clang64) | windows-2022 (clang64) | windows-11-arm (clangarm64) |
-| ------- | ------------ | ------------ | ------------ | ---------------- | ---------------- | ---------------- | -------- | -------------- | -------- | -------------- | ------------ | ------------ | --------------------- | --------------------- | ---------------------- | ---------------------- | --------------------------- |
-| latest  | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                | ✓        | ✓              | ✓        | ✓              | ✓            | ✓            | ✓                     | ✓                     | ✓                      | ✓                      | ✓                           |
+| Version | ubuntu-26.04 | ubuntu-24.04 | ubuntu-22.04 | ubuntu-26.04-arm | ubuntu-24.04-arm | ubuntu-22.04-arm | macos-26 | macos-26-intel | macos-15 | macos-15-intel | windows-2025 | windows-2022 | windows-2025 (ucrt64)* | windows-2022 (ucrt64)* | windows-2025 (clang64)* | windows-2022 (clang64)* | windows-11-arm (clangarm64)* |
+| ------- | ------------ | ------------ | ------------ | ---------------- | ---------------- | ---------------- | -------- | -------------- | -------- | -------------- | ------------ | ------------ | ---------------------- | ---------------------- | ----------------------- | ----------------------- | ---------------------------- |
 | 0.70.1  | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                | ✓        | ✓              | ✓        | ✓              | ✓            | ✓            |                       |                       |                        |                        |
 | 0.70.0  | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                | ✓        | ✓              | ✓        | ✓              | ✓            | ✓            |                       |                       |                        |                        |
 | 0.69.0  | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                | ✓        | ✓              | ✓        | ✓              | ✓            | ✓            |                       |                       |                        |                        |
@@ -242,13 +238,14 @@ Notes:
 | 0.58.0  | ✓            | ✓            | ✓            |                  |                  |                  | ✓        | ✓              | ✓        | ✓              | ✓            | ✓            |                       |                       |                        |                        |
 | 0.57.0  | ✓            | ✓            | ✓            |                  |                  |                  | ✓        | ✓              | ✓        | ✓              | ✓            | ✓            |                       |                       |                        |                        |
 
+\* A rolling release from MSYS2/pacman is installed when `version` is `latest` or omitted.
+
 ---
 
 ### `flang` (LLVM Flang)
 
-| Version | ubuntu-26.04 | ubuntu-24.04 | ubuntu-22.04 | ubuntu-26.04-arm | ubuntu-24.04-arm | ubuntu-22.04-arm | macos-26 | macos-26-intel | macos-15 | macos-15-intel | windows-2025 | windows-2022 | windows-11-arm | windows-2025 (clang64) | windows-2022 (clang64) | windows-11-arm (clangarm64) |
-| ------- | ------------ | ------------ | ------------ | ---------------- | ---------------- | ---------------- | -------- | -------------- | -------- | -------------- | ------------ | ------------ | -------------- | ---------------------- | ---------------------- | --------------------------- |
-| latest  | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                | ✓        | ✓              | ✓        | ✓              | ✓            | ✓            | ✓              | ✓                      | ✓                      | ✓                           |
+| Version | ubuntu-26.04 | ubuntu-24.04 | ubuntu-22.04 | ubuntu-26.04-arm | ubuntu-24.04-arm | ubuntu-22.04-arm | macos-26* | macos-26-intel | macos-15* | macos-15-intel | windows-2025 | windows-2022 | windows-11-arm | windows-2025 (clang64)* | windows-2022 (clang64)* | windows-11-arm (clangarm64)* |
+| ------- | ------------ | ------------ | ------------ | ---------------- | ---------------- | ---------------- | --------- | -------------- | --------- | -------------- | ------------ | ------------ | -------------- | ----------------------- | ----------------------- | ---------------------------- |
 | 23      | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                |          |                |          |                | ✓            | ✓            | ✓              |                        |                        |
 | 22      | ✓            | ✓            | ✓            | ✓                | ✓                | ✓                |          |                |          |                | ✓            | ✓            | ✓              |                        |                        |
 | 21      |              | ✓            | ✓            |                  | ✓                | ✓                | ✓        |                | ✓        |                |              |              | ✓              |                        |                        |
@@ -257,6 +254,8 @@ Notes:
 | 18      |              | ✓            | ✓            |                  | ✓                | ✓                |          |                |          |                |              |              |                |                        |                        |
 | 17      |              | ✓            | ✓            |                  | ✓                | ✓                |          |                |          |                |              |              |                |                        |                        |
 | 16      |              |              | ✓            |                  |                  |                  |          |                |          |                |              |              |                |                        |                        |
+
+\* A rolling release from Homebrew (macOS) or MSYS2/pacman (Windows) is installed when `version` is `latest` or omitted.
 
 > Exact patch versions such as `21.1.6` work on macOS and native Windows. They
 > are checked against GitHub releases, but not individually tested.
@@ -267,7 +266,6 @@ Notes:
 
 | Version | ubuntu-26.04-arm | ubuntu-24.04-arm | ubuntu-22.04-arm |
 | ------- | ---------------- | ---------------- | ---------------- |
-| latest  | ✓                | ✓                | ✓                |
 | 23.1    | ✓                | ✓                | ✓                |
 | 22.1    |                  | ✓                | ✓                |
 | 21.1    |                  | ✓                | ✓                |
@@ -295,7 +293,7 @@ supported version for the platform.
 - uses: fortran-lang/setup-fortran@v2
   with:
     compiler: lfortran
-    version: "0.67.0"
+    version: "0.70.1"
 ```
 
 ### Matrix Build
@@ -307,7 +305,7 @@ strategy:
     toolchain:
       - { compiler: gfortran, version: "15" }
       - { compiler: ifx, version: "2026.1" }
-      - { compiler: lfortran, version: "0.67.0" }
+      - { compiler: lfortran, version: "0.70.1" }
     exclude:
       - os: macos-latest
         toolchain: { compiler: ifx, version: "2026.1" }

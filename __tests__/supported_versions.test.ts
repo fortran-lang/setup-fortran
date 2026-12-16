@@ -786,17 +786,16 @@ describe("leaf-aware CI coverage building blocks (negative cases)", () => {
 //     on any platform column) is family-supported by the TS SUPPORTED_VERSIONS
 //     tables (the runtime source of truth, as in Test B) — and
 // (b) not be incomplete — every concrete version the tables actually support
-//     is advertised in the README, and a table carrying the `ROLLING_RELEASE` marker has
-//     a README "latest" row.
+//     is advertised in the README, and every README column whose table cell
+//     contains `ROLLING_RELEASE` carries the `*` marker.
 // (b) is what catches a *deleted* README row for a still-supported release
 // (a deletion that (a) alone never detects, since removing an advert can only
 // make the "no over-promise" check stay green).
 //
-// The README "latest" row itself is excluded from the concrete checks:
-// `version: "latest"` always resolves to `versions[0]` (Test A guarantees
-// newest-first ordering), and installers such as ifx represent the newest via a
-// resolved patch rather than the literal ROLLING_RELEASE marker — so "latest" is
-// structurally always satisfiable and is only asserted via (b)'s marker check.
+// A rolling-release column is not a concrete version: its header ends with `*`,
+// which the README explains as a rolling release installed for `latest` or an
+// omitted version. The marker is checked in both directions against the columns
+// whose table cell actually contains `ROLLING_RELEASE`.
 //
 // Flang is handled identically to Test B (family match): the README lists flang
 // as the majors {22..16} and the tables list the same majors, so flang is green
@@ -821,17 +820,18 @@ const README_COMPILERS = [
 
 interface ReadmeTable {
   versions: Set<string>; // concrete advertised versions (any checkmark)
-  hasLatest: boolean; // a README "latest" row is present for this compiler
+  rollingColumns: string[]; // column headers carrying the `*` rolling marker
   columns: string[]; // platform headers, in table order
   claims: Array<{ column: string; version: string }>; // one per checkmark
 }
 
 // Parse the README "Compiler Support" markdown tables into
 // {compiler -> ReadmeTable}. Only `### \`compiler\`` sections are read; rows
-// with no checkmark and non-table lines are ignored. The `latest` row is
-// recorded in `hasLatest` (it is structurally satisfiable; see Test C comment).
-// Each checkmark is also recorded as a (column, version) claim so Test D can
-// bind it to the platform it advertises.
+// with no checkmark and non-table lines are ignored. A trailing `*` on a column
+// header marks that column as rolling-release; it is recorded in
+// `rollingColumns` and stripped from the normalized `columns` list. Each
+// checkmark is also recorded as a (column, version) claim so Test D can bind it
+// to the platform it advertises.
 function parseReadmeTables(md: string): Record<string, ReadmeTable> {
   const tables: Record<string, ReadmeTable> = {};
   let current: string | undefined;
@@ -839,7 +839,7 @@ function parseReadmeTables(md: string): Record<string, ReadmeTable> {
     if (!tables[name]) {
       tables[name] = {
         versions: new Set(),
-        hasLatest: false,
+        rollingColumns: [],
         columns: [],
         claims: [],
       };
@@ -862,7 +862,11 @@ function parseReadmeTables(md: string): Record<string, ReadmeTable> {
     if (!first || /^-+$/.test(first)) continue;
     const table = begin(current);
     if (first.toLowerCase() === "version") {
-      table.columns = cols.slice(1);
+      const headers = cols.slice(1);
+      table.columns = headers.map((c) => c.replace(/\*$/, "").trim());
+      table.rollingColumns = headers
+        .filter((c) => /\*$/.test(c))
+        .map((c) => c.replace(/\*$/, "").trim());
       continue;
     }
     const cells = cols.slice(1);
@@ -871,10 +875,6 @@ function parseReadmeTables(md: string): Record<string, ReadmeTable> {
         table.claims.push({ column: table.columns[i], version: first });
       }
     });
-    if (first.toLowerCase() === "latest") {
-      table.hasLatest = true;
-      continue;
-    }
     if (cells.some((c) => c.includes("✓"))) table.versions.add(first);
   }
   return tables;
@@ -961,14 +961,45 @@ describe("README compatibility tables match SUPPORTED_VERSIONS (Test C)", () => 
           unadvertised.push({ compiler, version: token });
         }
       }
-      if (union.has(ROLLING_RELEASE) && !advertised[compiler]?.hasLatest) {
-        unadvertised.push({ compiler, version: "latest" });
-      }
     }
     if (unadvertised.length > 0) {
       throw new Error(
         `SUPPORTED_VERSIONS lists versions not documented in the README:\n` +
           unadvertised.map((u) => `  - ${u.compiler}: ${u.version}`).join("\n"),
+      );
+    }
+  });
+
+  // Rolling-release columns are marked with a trailing `*` on the README
+  // header instead of a fake version row. The marker must match the tables in
+  // both directions: dropping a `*` hides that `latest` installs a rolling
+  // release there, while a stale `*` advertises one where only pinned releases
+  // exist.
+  it("marks every rolling-capable README column with an asterisk", () => {
+    const problems: string[] = [];
+    for (const compiler of README_COMPILERS) {
+      const table = advertised[compiler];
+      if (!table) continue;
+      const marked = new Set(table.rollingColumns);
+      for (const column of table.columns) {
+        const supportsRolling =
+          columnVersions(compiler, column)?.includes(ROLLING_RELEASE) ?? false;
+        const isMarked = marked.has(column);
+        if (supportsRolling && !isMarked) {
+          problems.push(
+            `${compiler}: column "${column}" installs a rolling release for latest, but is not marked with *`,
+          );
+        } else if (!supportsRolling && isMarked) {
+          problems.push(
+            `${compiler}: column "${column}" is marked with *, but has no rolling release`,
+          );
+        }
+      }
+    }
+    if (problems.length > 0) {
+      throw new Error(
+        "README rolling-release asterisks do not match SUPPORTED_VERSIONS:\n" +
+          problems.map((p) => `  - ${p}`).join("\n"),
       );
     }
   });
@@ -1011,9 +1042,7 @@ describe("README compatibility tables match SUPPORTED_VERSIONS (Test C)", () => 
         if (claimed.length === 0) continue;
 
         const unsupported = claimed.filter(
-          (version) =>
-            version.toLowerCase() !== "latest" &&
-            !versionFamilyCovered(version, new Set(supported)),
+          (version) => !versionFamilyCovered(version, new Set(supported)),
         );
         if (unsupported.length > 0) {
           problems.push(
@@ -1058,17 +1087,16 @@ describe("README compatibility tables match SUPPORTED_VERSIONS (Test C)", () => 
   // Negative cases for the README parser itself, so a future README edit that
   // breaks table structure is caught here rather than as a silent no-coverage
   // false-pass.
-  it("parseReadmeTables only collects checkmarked concrete versions + latest", () => {
+  it("parseReadmeTables reads asterisk-marked columns and concrete rows", () => {
     const md = [
       "### `flang` (LLVM Flang)",
       "",
-      "| Version | windows-2025 (ucrt64) | windows-2022 (ucrt64) |",
-      "| ------- | --------------------- | --------------------- |",
-      "| latest  | ✓                     | ✓                     |",
-      "| 16      |                       | ✓                     |",
-      "| 15      |                       |                       |",
+      "| Version | windows-2025 (ucrt64)* | windows-2022 (ucrt64) |",
+      "| ------- | ---------------------- | --------------------- |",
+      "| 16      |                        | ✓                     |",
+      "| 15      |                        |                       |",
       "",
-      "> Specific patch versions (e.g. `21.1.6`) are supported.",
+      "> \\* A rolling release from MSYS2/pacman is installed when `version` is `latest` or omitted.",
       "",
       "### Basic Usage",
       "",
@@ -1077,13 +1105,9 @@ describe("README compatibility tables match SUPPORTED_VERSIONS (Test C)", () => 
     expect(parseReadmeTables(md)).toEqual({
       flang: {
         versions: new Set(["16"]),
-        hasLatest: true,
+        rollingColumns: ["windows-2025 (ucrt64)"],
         columns: ["windows-2025 (ucrt64)", "windows-2022 (ucrt64)"],
-        claims: [
-          { column: "windows-2025 (ucrt64)", version: "latest" },
-          { column: "windows-2022 (ucrt64)", version: "latest" },
-          { column: "windows-2022 (ucrt64)", version: "16" },
-        ],
+        claims: [{ column: "windows-2022 (ucrt64)", version: "16" }],
       },
     });
   });
