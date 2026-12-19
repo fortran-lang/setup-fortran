@@ -1,3 +1,4 @@
+import * as exec from "@actions/exec";
 import type { Arch } from "./types";
 import { cacheKeySuffix } from "./cache_validation";
 
@@ -16,5 +17,14 @@ export function intelLinuxPackages(bundle: string): [string, string] {
 }
 
 export function intelLinuxCacheKey(arch: Arch, bundle: string): string {
-  return `oneapi-linux-validated-v2-${arch}-${bundle}${cacheKeySuffix()}`;
+  return `oneapi-linux-validated-v3-${arch}-${bundle}${cacheKeySuffix()}`;
+}
+
+// The DPC++ debugger is a hard apt dependency of the compiler packages but is
+// not needed to compile Fortran, and it is ~40% of the apt download. Drop it
+// before saving the cache; the restore probe validates the compiler without it.
+export async function pruneUnusedIntelComponents(
+  oneapiRoot: string,
+): Promise<void> {
+  await exec.exec("sudo", ["rm", "-rf", `${oneapiRoot}/debugger`]);
 }

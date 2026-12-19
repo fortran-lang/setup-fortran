@@ -30,7 +30,7 @@ describe("intel_linux", () => {
 
   it("builds the cache key", () => {
     expect(intelLinuxCacheKey(Arch.X64, "2024.2")).toBe(
-      "oneapi-linux-validated-v2-x64-2024.2",
+      "oneapi-linux-validated-v3-x64-2024.2",
     );
   });
 
@@ -38,7 +38,7 @@ describe("intel_linux", () => {
     process.env.SETUP_FORTRAN_CACHE_KEY_SUFFIX = "-123-1";
     try {
       expect(intelLinuxCacheKey(Arch.X64, "2024.2")).toBe(
-        "oneapi-linux-validated-v2-x64-2024.2-123-1",
+        "oneapi-linux-validated-v3-x64-2024.2-123-1",
       );
     } finally {
       delete process.env.SETUP_FORTRAN_CACHE_KEY_SUFFIX;

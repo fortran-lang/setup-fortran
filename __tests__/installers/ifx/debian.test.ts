@@ -64,7 +64,7 @@ describe("installDebian ifx", () => {
 
     expect(mockedCache.restoreCache).toHaveBeenCalledWith(
       ["/opt/intel/oneapi"],
-      "oneapi-linux-validated-v2-x64-2023.2.0",
+      "oneapi-linux-validated-v3-x64-2023.2.0",
     );
     expect(mockedExec).toHaveBeenCalledWith(
       "sudo",
@@ -92,9 +92,14 @@ describe("installDebian ifx", () => {
       ],
       { ignoreReturnCode: true },
     );
+    expect(mockedExec).toHaveBeenCalledWith("sudo", [
+      "rm",
+      "-rf",
+      "/opt/intel/oneapi/debugger",
+    ]);
     expect(mockedCache.saveCache).toHaveBeenCalledWith(
       ["/opt/intel/oneapi"],
-      "oneapi-linux-validated-v2-x64-2023.2.0",
+      "oneapi-linux-validated-v3-x64-2023.2.0",
     );
   });
 
@@ -130,6 +135,11 @@ describe("installDebian ifx", () => {
 
     expect(mockedCache.restoreCache).not.toHaveBeenCalled();
     expect(mockedCache.saveCache).not.toHaveBeenCalled();
+    expect(mockedExec).not.toHaveBeenCalledWith("sudo", [
+      "rm",
+      "-rf",
+      "/opt/intel/oneapi/debugger",
+    ]);
     expect(result.cacheHit).toBe(false);
   });
 

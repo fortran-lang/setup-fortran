@@ -102674,6 +102674,7 @@ async function installGFortran(inputs) {
 
 ;// ./src/intel_linux.ts
 
+
 // Intel dropped classic icc/icpc after oneAPI 2023.
 const CLASSIC_CPP_YEARS = ["2021", "2022", "2023"];
 function hasClassicCpp(bundle) {
@@ -102686,7 +102687,13 @@ function intelLinuxPackages(bundle) {
     return [`intel-oneapi-compiler-fortran-${bundle}`, `${cpp}-${bundle}`];
 }
 function intelLinuxCacheKey(arch, bundle) {
-    return `oneapi-linux-validated-v2-${arch}-${bundle}${cacheKeySuffix()}`;
+    return `oneapi-linux-validated-v3-${arch}-${bundle}${cacheKeySuffix()}`;
+}
+// The DPC++ debugger is a hard apt dependency of the compiler packages but is
+// not needed to compile Fortran, and it is ~40% of the apt download. Drop it
+// before saving the cache; the restore probe validates the compiler without it.
+async function pruneUnusedIntelComponents(oneapiRoot) {
+    await exec("sudo", ["rm", "-rf", `${oneapiRoot}/debugger`]);
 }
 
 ;// ./src/installers/ifx/debian.ts
@@ -102793,6 +102800,8 @@ async function debian_installDebian(inputs) {
             fortranPkg,
             cppPkg,
         ]);
+        if (inputs.cache)
+            await pruneUnusedIntelComponents(ONEAPI_ROOT);
         await saveCompilerCache(inputs.cache, cachePaths, cacheKey);
     }
     else {
@@ -103489,6 +103498,8 @@ async function ifort_debian_installDebian(inputs) {
         const [fortranPkg, cppPkg] = intelLinuxPackages(bundle);
         info(`Installing apt packages ${fortranPkg} and ${cppPkg}...`);
         await debian_aptGetInstallWithRetry([fortranPkg, cppPkg]);
+        if (inputs.cache)
+            await pruneUnusedIntelComponents(ONEAPI_ROOT);
         await saveCompilerCache(inputs.cache, ONEAPI_CACHE_PATHS, cacheKey);
     }
     else {

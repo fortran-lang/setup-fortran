@@ -107,7 +107,7 @@ describe("installDebian (ifort)", () => {
 
     expect(mockedCache.restoreCache).toHaveBeenCalledWith(
       ["/opt/intel/oneapi"],
-      "oneapi-linux-validated-v2-x64-2023.2.4",
+      "oneapi-linux-validated-v3-x64-2023.2.4",
     );
     expect(mockedExec).toHaveBeenCalledWith("sudo", [
       "timeout",
@@ -131,9 +131,14 @@ describe("installDebian (ifort)", () => {
       "intel-oneapi-compiler-fortran-2023.2.4",
       "intel-oneapi-compiler-dpcpp-cpp-and-cpp-classic-2023.2.4",
     ]);
+    expect(mockedExec).toHaveBeenCalledWith("sudo", [
+      "rm",
+      "-rf",
+      "/opt/intel/oneapi/debugger",
+    ]);
     expect(mockedCache.saveCache).toHaveBeenCalledWith(
       ["/opt/intel/oneapi"],
-      "oneapi-linux-validated-v2-x64-2023.2.4",
+      "oneapi-linux-validated-v3-x64-2023.2.4",
     );
   });
 
@@ -206,6 +211,11 @@ describe("installDebian (ifort)", () => {
 
     expect(mockedCache.restoreCache).not.toHaveBeenCalled();
     expect(mockedCache.saveCache).not.toHaveBeenCalled();
+    expect(mockedExec).not.toHaveBeenCalledWith("sudo", [
+      "rm",
+      "-rf",
+      "/opt/intel/oneapi/debugger",
+    ]);
     expect(result.cacheHit).toBe(false);
   });
 
@@ -284,7 +294,7 @@ describe("installDebian (ifort)", () => {
 
     expect(mockedCache.restoreCache).toHaveBeenCalledWith(
       ["/opt/intel/oneapi"],
-      "oneapi-linux-validated-v2-x64-2021.1.2",
+      "oneapi-linux-validated-v3-x64-2021.1.2",
     );
     expect(mockedExec).toHaveBeenCalledWith("sudo", [
       "timeout",
@@ -316,7 +326,7 @@ describe("installDebian (ifort)", () => {
 
     expect(mockedCache.restoreCache).toHaveBeenCalledWith(
       ["/opt/intel/oneapi"],
-      "oneapi-linux-validated-v2-x64-2022.2.1",
+      "oneapi-linux-validated-v3-x64-2022.2.1",
     );
     expect(mockedExec).toHaveBeenCalledWith("sudo", [
       "timeout",
@@ -353,12 +363,12 @@ describe("installDebian (ifort)", () => {
     expect(mockedCache.restoreCache).toHaveBeenNthCalledWith(
       1,
       ["/opt/intel/oneapi"],
-      "oneapi-linux-validated-v2-x64-2024.0",
+      "oneapi-linux-validated-v3-x64-2024.0",
     );
     expect(mockedCache.restoreCache).toHaveBeenNthCalledWith(
       2,
       ["/opt/intel/oneapi"],
-      "oneapi-linux-validated-v2-x64-2024.0",
+      "oneapi-linux-validated-v3-x64-2024.0",
     );
   });
 });

@@ -366,7 +366,7 @@ jobs:
 
 ## Caching
 
-Caching is implemented for `ifx`, `ifort`, `nvfortran`, `aocc`, `armflang`, and `gfortran` installed via apt on Linux. For all other combinations (such as `flang`, `lfortran`, `nvfortran-ng`, `gfortran` on macOS or Windows, or `gfortran` installed via the Linuxbrew fallback), the `cache` input is ignored. For `nvfortran`, only the `compilers/` toolchain is cached, not the rest of the HPC SDK.
+Caching is implemented for `ifx`, `ifort`, `nvfortran`, `aocc`, `armflang`, and `gfortran` installed via apt on Linux. For all other combinations (such as `flang`, `lfortran`, `nvfortran-ng`, `gfortran` on macOS or Windows, or `gfortran` installed via the Linuxbrew fallback), the `cache` input is ignored. For `nvfortran`, only the `compilers/` toolchain is cached, not the rest of the HPC SDK. For `ifx` and `ifort` with caching enabled, the bundled DPC++ debugger is removed from the installation before the cache is saved.
 
 ## Environment Variables
 

@@ -13,6 +13,7 @@ import {
   hasClassicCpp,
   intelLinuxCacheKey,
   intelLinuxPackages,
+  pruneUnusedIntelComponents,
 } from "../../intel_linux";
 
 const ONEAPI_SOURCE_LIST_FILE = "oneAPI.list";
@@ -113,6 +114,7 @@ export async function installDebian(
     core.info(`Installing apt packages ${fortranPkg} and ${cppPkg}...`);
     await aptGetInstallWithRetry([fortranPkg, cppPkg]);
 
+    if (inputs.cache) await pruneUnusedIntelComponents(ONEAPI_ROOT);
     await saveCompilerCache(inputs.cache, ONEAPI_CACHE_PATHS, cacheKey);
   } else {
     core.info(`Cache hit for ${cacheKey}, skipping installation...`);
