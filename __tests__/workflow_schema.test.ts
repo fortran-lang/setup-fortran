@@ -168,17 +168,34 @@ describe("ci.yml canary structure", () => {
     expect(canary.permissions).toHaveProperty("contents", "read");
   });
 
-  it("canary-report only reports on scheduled CI runs", () => {
+  // The schedule filter lives in the report script (covered by
+  // canary_report.test.ts) so non-scheduled runs stay green no-ops instead of
+  // grey skipped jobs.
+  it("canary-report has no job-level if filter", () => {
+    const canary = canaryYml.jobs["canary-report"];
+    expect(canary.if).toBeUndefined();
+  });
+
+  it("canary-report runs the standalone report script", () => {
     const canary = canaryYml.jobs["canary-report"];
     const steps = canary.steps as Array<{
       uses: string;
-      with: { script: string };
+      with?: { script?: string };
     }>;
-    expect(steps).toHaveLength(1);
-    expect(steps[0].uses).toBe("actions/github-script@v9");
-    const script = steps[0].with.script;
-    expect(script).toContain("run.event !== 'schedule'");
-    expect(script).toContain("listJobsForWorkflowRun");
-    expect(script).toContain("github.rest.issues.create");
+    expect(steps).toHaveLength(2);
+    expect(steps[0].uses).toBe("actions/checkout@v7");
+    expect(steps[1].uses).toBe("actions/github-script@v9");
+    expect(steps[1].with?.script).toContain(
+      "./.github/scripts/canary-report.cjs",
+    );
+  });
+
+  it("scopes canary concurrency by trigger and never cancels in progress", () => {
+    const concurrency = canaryYml.concurrency as
+      { group?: string; "cancel-in-progress"?: boolean } | undefined;
+    expect(concurrency?.group).toContain(
+      "${{ github.event.workflow_run.event }}",
+    );
+    expect(concurrency?.["cancel-in-progress"]).toBe(false);
   });
 });

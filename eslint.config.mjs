@@ -7,12 +7,21 @@ export default tseslint.config(
         ignores: ['dist/**', 'coverage/**', 'node_modules/**'],
     },
     {
-        files: ['*.mjs', '*.cjs'],
+        files: ['**/*.mjs', '**/*.cjs'],
         extends: [eslint.configs.recommended],
+        languageOptions: {
+            globals: globals.node,
+        },
     },
     eslint.configs.recommended,
-    ...tseslint.configs.strictTypeChecked,
-    ...tseslint.configs.stylisticTypeChecked,
+    ...tseslint.configs.strictTypeChecked.map((config) => ({
+        ...config,
+        files: ['**/*.ts'],
+    })),
+    ...tseslint.configs.stylisticTypeChecked.map((config) => ({
+        ...config,
+        files: ['**/*.ts'],
+    })),
     {
         files: ['src/**/*.ts'],
         extends: [
