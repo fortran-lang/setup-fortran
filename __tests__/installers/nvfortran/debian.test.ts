@@ -187,7 +187,65 @@ describe("installDebian nvfortran", () => {
       "-rf",
       "/opt/nvidia/hpc_sdk/Linux_x86_64/24.1",
     ]);
+    // dpkg still registers the package after the files were deleted, so the
+    // fallback install must be forced.
+    expect(mockedExec).toHaveBeenCalledWith(
+      "sudo",
+      expect.arrayContaining(["--reinstall", "nvhpc-24-1"]),
+    );
     expect(result.cacheHit).toBe(false);
+  });
+
+  it("removes a leftover installation that fails validation", async () => {
+    const existsSpy = jest.spyOn(fs, "existsSync").mockReturnValue(true);
+    mockedExec.mockImplementation(async (commandLine, args) => {
+      if (commandLine === "bash" && args?.[0] === "-c") return 1;
+      return 0;
+    });
+
+    try {
+      await installDebian(baseInputs);
+
+      expect(mockedExec).toHaveBeenCalledWith("sudo", [
+        "rm",
+        "-rf",
+        "/opt/nvidia/hpc_sdk/Linux_x86_64/24.1",
+      ]);
+    } finally {
+      existsSpy.mockRestore();
+    }
+  });
+
+  it("keeps a leftover installation that passes validation", async () => {
+    const existsSpy = jest.spyOn(fs, "existsSync").mockReturnValue(true);
+
+    try {
+      await installDebian(baseInputs);
+
+      expect(mockedExec).not.toHaveBeenCalledWith("sudo", [
+        "rm",
+        "-rf",
+        "/opt/nvidia/hpc_sdk/Linux_x86_64/24.1",
+      ]);
+    } finally {
+      existsSpy.mockRestore();
+    }
+  });
+
+  it("makes the restore target writable by the runner", async () => {
+    await installDebian(baseInputs);
+
+    expect(mockedExec).toHaveBeenCalledWith("sudo", [
+      "mkdir",
+      "-p",
+      "/opt/nvidia/hpc_sdk/Linux_x86_64/24.1",
+    ]);
+    expect(mockedExec).toHaveBeenCalledWith("sudo", [
+      "chown",
+      "-R",
+      expect.stringMatching(/^\d+:\d+$/),
+      "/opt/nvidia/hpc_sdk/Linux_x86_64/24.1",
+    ]);
   });
 
   it("reports a cache hit when the restored compiler subtree passes the probe", async () => {
@@ -220,6 +278,10 @@ describe("installDebian nvfortran", () => {
 
     expect(mockedCache.restoreCache).not.toHaveBeenCalled();
     expect(mockedCache.saveCache).not.toHaveBeenCalled();
+    expect(mockedExec).not.toHaveBeenCalledWith(
+      "sudo",
+      expect.arrayContaining(["chown"]),
+    );
     expect(result.cacheHit).toBe(false);
   });
 

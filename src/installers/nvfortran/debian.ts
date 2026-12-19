@@ -393,6 +393,17 @@ export async function installDebian(
   const cacheDir = `${installDir}/compilers`;
   const cacheKey = `nvhpc-compilers-validated-v2-${version}-${inputs.arch}-${inputs.osVersion}`;
 
+  // @actions/cache extracts the archive as the unprivileged runner user, but
+  // the SDK prefix is created by apt as root. Create the prefix and hand it to
+  // the runner so the restore can unpack without sudo; otherwise tar fails
+  // with "Cannot mkdir: Permission denied".
+  if (inputs.cache) {
+    const { uid, gid } = os.userInfo();
+    const owner = `${uid.toString()}:${gid.toString()}`;
+    await exec.exec("sudo", ["mkdir", "-p", installDir]);
+    await exec.exec("sudo", ["chown", "-R", owner, installDir]);
+  }
+
   const cacheHit = await restoreCompilerCache(
     inputs.cache,
     [cacheDir],
@@ -414,6 +425,23 @@ export async function installDebian(
   } else {
     if (cacheHit) {
       await exec.exec("sudo", ["rm", "-rf", installDir]);
+    } else if (inputs.cache && fs.existsSync(compilerPaths[0])) {
+      // A restore that failed partway can leave a broken tree behind even
+      // though it reports no hit. dpkg would then consider the package
+      // installed and skip the fallback install, so drop the leftover
+      // installation when it does not validate.
+      const leftoverValid = await validateRestoredCompilerCache(
+        `nvhpc ${version}`,
+        compilerPaths,
+        "bash",
+        compilerProbeArgs(binDir),
+      );
+      if (!leftoverValid) {
+        core.info(
+          "The existing nvhpc installation failed validation; removing it before reinstalling.",
+        );
+        await exec.exec("sudo", ["rm", "-rf", installDir]);
+      }
     }
     if (inputs.cleanupDisk) await cleanupDisk();
 
@@ -467,6 +495,14 @@ export async function installDebian(
           10_000,
         );
 
+        // A failed restore can leave the package registered in dpkg while its
+        // files are gone, in which case a plain install is a no-op
+        // ("already the newest version"). Force a reinstall when the compiler
+        // is missing; --reinstall falls back to a normal install when the
+        // package is not installed at all.
+        const reinstall = fs.existsSync(path.join(binDir, "nvfortran"))
+          ? []
+          : ["--reinstall"];
         core.info(`Installing apt package ${pkgName}...`);
         await exec.exec("sudo", [
           "timeout",
@@ -482,6 +518,7 @@ export async function installDebian(
           "Dpkg::Options::=--force-confdef",
           "-o",
           "Dpkg::Options::=--force-confold",
+          ...reinstall,
           pkgName,
         ]);
       } catch (aptErr) {
