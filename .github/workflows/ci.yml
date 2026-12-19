@@ -280,7 +280,7 @@ jobs:
         timeout-minutes: 5
 
   cache-ifx:
-    name: cache save and restore (ifx, ubuntu-24.04)
+    name: cache save and restore (ifx)
     needs: [validation]
     runs-on: ubuntu-24.04
     if: github.actor != 'dependabot[bot]'
@@ -330,7 +330,7 @@ jobs:
           "$FC" --version
 
   cache-gfortran-save:
-    name: cache save (gfortran, ubuntu-24.04)
+    name: cache save (gfortran)
     needs: [validation]
     runs-on: ubuntu-24.04
     if: github.actor != 'dependabot[bot]'
@@ -361,7 +361,7 @@ jobs:
           fi
 
   cache-gfortran-restore:
-    name: cache restore (gfortran, ubuntu-24.04)
+    name: cache restore (gfortran)
     needs: [cache-gfortran-save]
     runs-on: ubuntu-24.04
     if: github.actor != 'dependabot[bot]'
@@ -390,6 +390,81 @@ jobs:
           fi
           "$FC" --version
 
+  cache-nvfortran:
+    name: cache save and restore (nvfortran)
+    needs: [validation]
+    runs-on: ubuntu-24.04
+    if: github.actor != 'dependabot[bot]'
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Restore dist-verify
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 5
+          max_attempts: 3
+          retry_wait_seconds: 10
+          command: gh run download ${{ github.run_id }} --name generated-dist-verify --dir dist-verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Restore dist-tests
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 5
+          max_attempts: 3
+          retry_wait_seconds: 10
+          command: gh run download ${{ github.run_id }} --name generated-dist-tests --dir dist-tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Install nvfortran
+        uses: ./
+        with:
+          compiler: nvfortran
+          version: "26.11"
+        timeout-minutes: 45
+
+      - name: Remove the installation
+        run: sudo rm -rf /opt/nvidia/hpc_sdk/Linux_x86_64/26.11
+
+      - name: Install nvfortran from the cache
+        id: setup
+        uses: ./
+        with:
+          compiler: nvfortran
+          version: "26.11"
+        timeout-minutes: 45
+
+      - name: Assert cache hit
+        shell: bash
+        env:
+          CACHE_HIT: ${{ steps.setup.outputs.cache-hit }}
+        run: |
+          echo "cache-hit=$CACHE_HIT"
+          if [ "$CACHE_HIT" != "true" ]; then
+            echo "::error::Expected cache-hit to be true, got '$CACHE_HIT'"
+            exit 1
+          fi
+
+      - name: Verify installation
+        env:
+          OUTPUT_VERSION: ${{ steps.setup.outputs.version }}
+          OUTPUT_FC: ${{ steps.setup.outputs.fc }}
+          OUTPUT_CC: ${{ steps.setup.outputs.cc }}
+          OUTPUT_CXX: ${{ steps.setup.outputs.cxx }}
+        run: |
+          npm run verify-installation
+          echo "Fortran Compiler Setup:"
+          echo "  Version: ${{ steps.setup.outputs.version }}"
+          echo "  FC:      ${{ steps.setup.outputs.fc }}"
+          echo "  CC:      ${{ steps.setup.outputs.cc }}"
+          echo "  CXX:     ${{ steps.setup.outputs.cxx }}"
+
+      - name: Run Integration Tests
+        run: npm run integration-test
+        timeout-minutes: 5
+
   canary-report:
     name: Weekly Canary Report
     needs:
@@ -406,6 +481,7 @@ jobs:
         nvfortran-ng,
         two-invocations,
         cache-ifx,
+        cache-nvfortran,
         cache-gfortran-save,
         cache-gfortran-restore,
       ]
@@ -429,6 +505,7 @@ jobs:
           NVFORTRAN_NG: ${{ needs.nvfortran-ng.result }}
           TWO_INVOCATIONS: ${{ needs.two-invocations.result }}
           CACHE_IFX: ${{ needs.cache-ifx.result }}
+          CACHE_NVFORTRAN: ${{ needs.cache-nvfortran.result }}
           CACHE_GFORTRAN_SAVE: ${{ needs.cache-gfortran-save.result }}
           CACHE_GFORTRAN_RESTORE: ${{ needs.cache-gfortran-restore.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -446,6 +523,7 @@ jobs:
               'NVFortran NG': process.env.NVFORTRAN_NG,
               'Sequential installations': process.env.TWO_INVOCATIONS,
               'Cache (ifx)': process.env.CACHE_IFX,
+              'Cache (nvfortran)': process.env.CACHE_NVFORTRAN,
               'Cache save (gfortran)': process.env.CACHE_GFORTRAN_SAVE,
               'Cache restore (gfortran)': process.env.CACHE_GFORTRAN_RESTORE,
             };
