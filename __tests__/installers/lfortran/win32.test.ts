@@ -75,8 +75,8 @@ describe("installWin32 (LFortran)", () => {
         "--retry-delay",
         "15",
         "-o",
-        expect.stringContaining("micromamba.exe"),
-        expect.stringContaining("micromamba-win-64.exe"),
+        expect.stringContaining("micromamba-"),
+        expect.stringContaining("conda-forge/win-64/micromamba-"),
       ]);
     });
 

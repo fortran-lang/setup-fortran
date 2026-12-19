@@ -5,8 +5,10 @@ import * as path from "path";
 import { Arch, OS, type InstallationResult } from "../../types";
 import { resolveVersion } from "../../resolve_version";
 import type { Inputs } from "../../types";
-import { micromambaInstaller as resolveMicromambaInstaller } from "../../micromamba";
-import { verifySha256 } from "../../verify_download";
+import {
+  installMicromamba,
+  micromambaInstaller as resolveMicromambaInstaller,
+} from "../../micromamba";
 import {
   micromambaCreateWithRetry,
   isReusableLFortranEnvironment,
@@ -83,21 +85,7 @@ export async function installDebian(
         core.info(
           `Downloading pinned Micromamba from ${micromamba.url} (attempt ${attempt.toString()}/3)...`,
         );
-        fs.mkdirSync(path.dirname(environment.micromambaBinary), {
-          recursive: true,
-        });
-        await exec.exec("curl", [
-          "-fsSL",
-          "--retry",
-          "3",
-          "--retry-all-errors",
-          "--retry-delay",
-          "15",
-          "-o",
-          environment.micromambaBinary,
-          micromamba.url,
-        ]);
-        await verifySha256(environment.micromambaBinary, micromamba.sha256);
+        await installMicromamba(micromamba, environment.micromambaInstallDir);
         await exec.exec("chmod", ["+x", environment.micromambaBinary]);
         break;
       } catch (error) {

@@ -64,7 +64,7 @@ describe("installDebian (LFortran)", () => {
       "15",
       "-o",
       expect.stringContaining("micromamba"),
-      expect.stringContaining("micromamba-linux-64"),
+      expect.stringContaining("conda-forge/linux-64/micromamba-"),
     ]);
     expect(mockedExec).toHaveBeenCalledWith("chmod", [
       "+x",
@@ -131,7 +131,7 @@ describe("installDebian (LFortran)", () => {
       "15",
       "-o",
       expect.stringContaining("micromamba"),
-      expect.stringContaining("micromamba-linux-aarch64"),
+      expect.stringContaining("conda-forge/linux-aarch64/micromamba-"),
     ]);
     expect(mockedExec).toHaveBeenCalledWith(
       expect.stringContaining("micromamba"),

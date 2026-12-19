@@ -76,7 +76,7 @@ describe("installDarwin (LFortran)", () => {
       "15",
       "-o",
       expect.stringContaining("micromamba"),
-      expect.stringContaining("micromamba-osx-64"),
+      expect.stringContaining("conda-forge/osx-64/micromamba-"),
     ]);
     expect(mockedExec).toHaveBeenCalledWith("chmod", [
       "+x",

@@ -12,8 +12,10 @@ import {
 } from "../../types";
 import { resolveWindowsVersion } from "../../resolve_version";
 import { setupMSYS2 } from "../../setup_msys2";
-import { micromambaInstaller as resolveMicromambaInstaller } from "../../micromamba";
-import { verifySha256 } from "../../verify_download";
+import {
+  installMicromamba as downloadMicromamba,
+  micromambaInstaller as resolveMicromambaInstaller,
+} from "../../micromamba";
 import {
   micromambaCreateWithRetry,
   isReusableLFortranEnvironment,
@@ -111,21 +113,7 @@ async function installMicromamba(inputs: Inputs): Promise<InstallationResult> {
         core.info(
           `Downloading pinned Micromamba from ${micromamba.url} (attempt ${attempt.toString()}/3)...`,
         );
-        fs.mkdirSync(path.win32.dirname(environment.micromambaBinary), {
-          recursive: true,
-        });
-        await exec.exec("curl", [
-          "-fsSL",
-          "--retry",
-          "3",
-          "--retry-all-errors",
-          "--retry-delay",
-          "15",
-          "-o",
-          environment.micromambaBinary,
-          micromamba.url,
-        ]);
-        await verifySha256(environment.micromambaBinary, micromamba.sha256);
+        await downloadMicromamba(micromamba, environment.micromambaInstallDir);
         break;
       } catch (error) {
         if (attempt === 3) {
