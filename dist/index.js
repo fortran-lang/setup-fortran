@@ -104542,11 +104542,16 @@ async function nvfortran_debian_installDebian(inputs) {
     info(`Installing nvfortran ${version} on Linux (${inputs.arch})...`);
     const installDir = `/opt/nvidia/hpc_sdk/${nvArch}/${version}`;
     const binDir = `${installDir}/compilers/bin`;
-    const cacheKey = `nvhpc-validated-v1-${version}-${inputs.arch}-${inputs.osVersion}`;
-    const cacheHit = await restoreCompilerCache(inputs.cache, [installDir], cacheKey);
+    // Only the compiler subtree is ever exposed (PATH and LD_LIBRARY_PATH). The
+    // rest of the SDK (CUDA math libraries, comm libraries, profilers, ...) is
+    // gigabytes the action never uses, so caching it only inflates the download
+    // and the archive decompression. Bump the key schema when these paths change.
+    const cacheDir = `${installDir}/compilers`;
+    const cacheKey = `nvhpc-compilers-validated-v2-${version}-${inputs.arch}-${inputs.osVersion}`;
+    const cacheHit = await restoreCompilerCache(inputs.cache, [cacheDir], cacheKey);
     const compilerPaths = ["nvfortran", "nvc", "nvc++"].map((compiler) => `${binDir}/${compiler}`);
     const cacheValid = cacheHit
-        ? await validateRestoredCompilerCache(`nvhpc ${version}`, compilerPaths, compilerPaths[0], ["--version"])
+        ? await validateRestoredCompilerCache(`nvhpc ${version}`, compilerPaths, "bash", compilerProbeArgs(binDir))
         : false;
     if (cacheValid) {
         info(`Restored nvhpc ${version} from cache.`);
@@ -104616,7 +104621,7 @@ async function nvfortran_debian_installDebian(inputs) {
         }
         info("Cleaning up apt archives...");
         await exec("sudo", ["apt-get", "clean"]);
-        await saveCompilerCache(inputs.cache, [installDir], cacheKey);
+        await saveCompilerCache(inputs.cache, [cacheDir], cacheKey);
     }
     info(`Adding ${binDir} to PATH...`);
     addPath(binDir);
@@ -104632,6 +104637,40 @@ async function nvfortran_debian_installDebian(inputs) {
         cxx: "nvc++",
         cacheHit: cacheValid,
     };
+}
+// `nvfortran --version` only proves the driver starts; a pruned compiler tree
+// can still be missing runtime libraries or link-time pieces. Compile, link
+// and run a tiny OpenMP program so an incomplete restore is caught while the
+// apt fallback is still available. The installer only exports
+// LD_LIBRARY_PATH after the cache block, so the probe sets it itself: a linked
+// binary that cannot find libnvomp/libnvf at runtime would otherwise fail
+// every cache hit and force a reinstall.
+function compilerProbeArgs(binDir) {
+    const libDir = external_path_namespaceObject.posix.join(external_path_namespaceObject.posix.dirname(binDir), "lib");
+    const script = [
+        "set -euo pipefail",
+        `export LD_LIBRARY_PATH="${libDir}\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"`,
+        'tmp="$(mktemp -d)"',
+        'src="$tmp/probe.f90"',
+        'exe="$tmp/probe"',
+        `trap 'rm -rf "$tmp"' EXIT`,
+        `cat > "$src" <<'EOF'`,
+        "program probe",
+        "  implicit none",
+        "  integer :: i, total",
+        "  total = 0",
+        "  !$omp parallel do reduction(+:total)",
+        "  do i = 1, 100",
+        "    total = total + i",
+        "  end do",
+        "  !$omp end parallel do",
+        "  if (total /= 5050) error stop 1",
+        "end program probe",
+        "EOF",
+        `"${binDir}/nvfortran" -mp "$src" -o "$exe"`,
+        '"$exe"',
+    ].join("\n");
+    return ["-c", script];
 }
 // Installs the NG beta. Unlike the classic installer it has a single apt
 // source and one package per version, and no cache: the install prefix is

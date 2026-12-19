@@ -1,7 +1,7 @@
 import * as core from "@actions/core";
 import * as exec from "@actions/exec";
 import * as cache from "@actions/cache";
-import * as fs from "fs";
+import fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import {
@@ -190,12 +190,46 @@ describe("installDebian nvfortran", () => {
     expect(result.cacheHit).toBe(false);
   });
 
+  it("reports a cache hit when the restored compiler subtree passes the probe", async () => {
+    mockedCache.restoreCache.mockResolvedValue(
+      "nvhpc-compilers-validated-v2-24.1-x64-22.04",
+    );
+    const existsSpy = jest.spyOn(fs, "existsSync").mockReturnValue(true);
+
+    try {
+      const result = await installDebian(baseInputs);
+
+      expect(result.cacheHit).toBe(true);
+      expect(mockedExec).toHaveBeenCalledWith(
+        "bash",
+        ["-c", expect.stringContaining("-mp ")],
+        expect.anything(),
+      );
+      expect(mockedExec).not.toHaveBeenCalledWith("sudo", [
+        "rm",
+        "-rf",
+        "/opt/nvidia/hpc_sdk/Linux_x86_64/24.1",
+      ]);
+    } finally {
+      existsSpy.mockRestore();
+    }
+  });
+
   it("skips restore and save when caching is disabled", async () => {
     const result = await installDebian({ ...baseInputs, cache: false });
 
     expect(mockedCache.restoreCache).not.toHaveBeenCalled();
     expect(mockedCache.saveCache).not.toHaveBeenCalled();
     expect(result.cacheHit).toBe(false);
+  });
+
+  it("caches only the compiler subtree, not the whole SDK", async () => {
+    await installDebian(baseInputs);
+
+    const cacheDir = "/opt/nvidia/hpc_sdk/Linux_x86_64/24.1/compilers";
+    const key = expect.stringMatching(/^nvhpc-compilers-validated-v2-/);
+    expect(mockedCache.restoreCache).toHaveBeenCalledWith([cacheDir], key);
+    expect(mockedCache.saveCache).toHaveBeenCalledWith([cacheDir], key);
   });
 
   it("does not write global APT settings or rewrite Ubuntu mirrors", async () => {
