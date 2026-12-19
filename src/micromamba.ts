@@ -101,6 +101,24 @@ export function micromambaInstaller(os: OS, arch: Arch): MicromambaInstaller {
   };
 }
 
+// Windows' built-in bsdtar (libarchive) on Server 2022 hangs when extracting a
+// single member from a bzip2 archive (the pinned micromamba package); Git for
+// Windows' GNU tar handles it reliably. Prefer it when present, falling back
+// to the PATH `tar` elsewhere and on self-hosted Windows without Git.
+function tarExecutable(): string {
+  if (process.platform === "win32") {
+    const gitTar = path.join(
+      process.env.ProgramFiles ?? "C:\\Program Files",
+      "Git",
+      "usr",
+      "bin",
+      "tar.exe",
+    );
+    if (fs.existsSync(gitTar)) return gitTar;
+  }
+  return "tar";
+}
+
 // Downloads, verifies and extracts the pinned Micromamba into installDir.
 // Callers keep their own retry loops and logging around this.
 export async function installMicromamba(
@@ -131,7 +149,7 @@ export async function installMicromamba(
       );
     }
     extractArgs.push(installer.archiveMember);
-    await exec.exec("tar", extractArgs);
+    await exec.exec(tarExecutable(), extractArgs);
   } finally {
     fs.rmSync(archive, { force: true });
   }

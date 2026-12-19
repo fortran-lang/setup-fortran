@@ -101160,6 +101160,18 @@ function micromambaInstaller(os, arch) {
         url: `https://conda.anaconda.org/conda-forge/${installer.subdir}/${MICROMAMBA_ARCHIVE}`,
     };
 }
+// Windows' built-in bsdtar (libarchive) on Server 2022 hangs when extracting a
+// single member from a bzip2 archive (the pinned micromamba package); Git for
+// Windows' GNU tar handles it reliably. Prefer it when present, falling back
+// to the PATH `tar` elsewhere and on self-hosted Windows without Git.
+function tarExecutable() {
+    if (process.platform === "win32") {
+        const gitTar = external_path_namespaceObject.join(process.env.ProgramFiles ?? "C:\\Program Files", "Git", "usr", "bin", "tar.exe");
+        if (external_fs_namespaceObject.existsSync(gitTar))
+            return gitTar;
+    }
+    return "tar";
+}
 // Downloads, verifies and extracts the pinned Micromamba into installDir.
 // Callers keep their own retry loops and logging around this.
 async function installMicromamba(installer, installDir) {
@@ -101183,7 +101195,7 @@ async function installMicromamba(installer, installDir) {
             extractArgs.push(`--strip-components=${installer.stripComponents.toString()}`);
         }
         extractArgs.push(installer.archiveMember);
-        await exec("tar", extractArgs);
+        await exec(tarExecutable(), extractArgs);
     }
     finally {
         external_fs_namespaceObject.rmSync(archive, { force: true });

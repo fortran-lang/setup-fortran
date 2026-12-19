@@ -8,6 +8,7 @@ jest.mock("@actions/exec");
 jest.mock("../src/verify_download");
 jest.mock("fs", () => ({
   ...jest.requireActual("fs"),
+  existsSync: jest.fn(),
   mkdirSync: jest.fn(),
   rmSync: jest.fn(),
 }));
@@ -45,6 +46,7 @@ describe("installMicromamba", () => {
     jest.clearAllMocks();
     mockedExec.mockResolvedValue(0);
     mockedVerify.mockResolvedValue(undefined);
+    mockedFs.existsSync.mockReturnValue(false);
   });
 
   it("downloads, verifies and extracts the unix binary", async () => {
@@ -100,5 +102,64 @@ describe("installMicromamba", () => {
       expect.stringContaining("micromamba-2.10.0-0.tar.bz2"),
       { force: true },
     );
+  });
+
+  describe("Windows tar selection", () => {
+    const originalPlatform = Object.getOwnPropertyDescriptor(
+      process,
+      "platform",
+    );
+
+    const withPlatform = async (
+      platform: NodeJS.Platform,
+      fn: () => Promise<void>,
+    ): Promise<void> => {
+      Object.defineProperty(process, "platform", { value: platform });
+      try {
+        await fn();
+      } finally {
+        Object.defineProperty(process, "platform", originalPlatform!);
+      }
+    };
+
+    it("prefers Git's GNU tar over the system bsdtar", async () => {
+      mockedFs.existsSync.mockReturnValue(true);
+
+      await withPlatform("win32", async () => {
+        const installer = micromambaInstaller(OS.Windows, Arch.X64);
+        await installMicromamba(installer, "C:\\micromamba");
+
+        expect(mockedFs.existsSync).toHaveBeenCalledWith(
+          expect.stringContaining("Git"),
+        );
+        expect(mockedExec).toHaveBeenNthCalledWith(
+          2,
+          expect.stringContaining("Git"),
+          [
+            "-xf",
+            expect.stringContaining("micromamba-2.10.0-0.tar.bz2"),
+            "-C",
+            "C:\\micromamba",
+            "--strip-components=2",
+            "Library/bin/micromamba.exe",
+          ],
+        );
+      });
+    });
+
+    it("falls back to the PATH tar when Git's tar is missing", async () => {
+      mockedFs.existsSync.mockReturnValue(false);
+
+      await withPlatform("win32", async () => {
+        const installer = micromambaInstaller(OS.Windows, Arch.X64);
+        await installMicromamba(installer, "C:\\micromamba");
+
+        expect(mockedExec).toHaveBeenNthCalledWith(
+          2,
+          "tar",
+          expect.arrayContaining(["--strip-components=2"]),
+        );
+      });
+    });
   });
 });
