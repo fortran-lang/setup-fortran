@@ -44,8 +44,9 @@ inputs:
   cache:
     description: >-
       Whether to restore and save the compiler installation with the GitHub
-      Actions cache. Accepts `true` or `false`. Has no effect for `flang`,
-      `lfortran`, `nvfortran-ng`, or `gfortran` on macOS and Windows. Defaults
+      Actions cache. Accepts `true` or `false`. Caching is implemented for
+      `ifx`, `ifort`, `nvfortran`, `aocc`, `armflang`, and `gfortran` on Linux
+      (apt); for other compilers and platforms the input is ignored. Defaults
       to `true`.
     required: false
     default: "true"
