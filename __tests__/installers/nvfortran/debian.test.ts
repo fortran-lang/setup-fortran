@@ -2,7 +2,7 @@ import * as core from "@actions/core";
 import * as exec from "@actions/exec";
 import * as cache from "@actions/cache";
 import fs from "fs";
-import * as os from "os";
+import os from "os";
 import * as path from "path";
 import {
   installDebian,
@@ -233,19 +233,33 @@ describe("installDebian nvfortran", () => {
   });
 
   it("makes the restore target writable by the runner", async () => {
-    await installDebian(baseInputs);
+    // os.userInfo() reports uid/gid -1 on Windows, where this Linux-only
+    // installer never runs; pin the values so the assertion is portable.
+    const userInfoSpy = jest.spyOn(os, "userInfo").mockReturnValue({
+      uid: 1000,
+      gid: 1000,
+      username: "runner",
+      homedir: "/home/runner",
+      shell: "/bin/bash",
+    });
 
-    expect(mockedExec).toHaveBeenCalledWith("sudo", [
-      "mkdir",
-      "-p",
-      "/opt/nvidia/hpc_sdk/Linux_x86_64/24.1",
-    ]);
-    expect(mockedExec).toHaveBeenCalledWith("sudo", [
-      "chown",
-      "-R",
-      expect.stringMatching(/^\d+:\d+$/),
-      "/opt/nvidia/hpc_sdk/Linux_x86_64/24.1",
-    ]);
+    try {
+      await installDebian(baseInputs);
+
+      expect(mockedExec).toHaveBeenCalledWith("sudo", [
+        "mkdir",
+        "-p",
+        "/opt/nvidia/hpc_sdk/Linux_x86_64/24.1",
+      ]);
+      expect(mockedExec).toHaveBeenCalledWith("sudo", [
+        "chown",
+        "-R",
+        "1000:1000",
+        "/opt/nvidia/hpc_sdk/Linux_x86_64/24.1",
+      ]);
+    } finally {
+      userInfoSpy.mockRestore();
+    }
   });
 
   it("reports a cache hit when the restored compiler subtree passes the probe", async () => {
