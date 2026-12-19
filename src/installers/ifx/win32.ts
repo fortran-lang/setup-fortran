@@ -25,6 +25,10 @@ import {
 // LATEST resolves to the first entry.
 const IFX_RELEASES = [
   {
+    version: "2026.3.0",
+    url: "https://registrationcenter-download.intel.com/akdlm/IRC_NAS/12e60dd0-09a8-4a78-83ac-7fc8fdee00ff/intel-fortran-compiler-2026.3.0.378_offline.exe",
+  },
+  {
     version: "2026.2.1",
     url: "https://registrationcenter-download.intel.com/akdlm/IRC_NAS/749d20f8-fa1d-4838-a07f-1375db9ee482/intel-fortran-compiler-2026.2.1.9_offline.exe",
   },

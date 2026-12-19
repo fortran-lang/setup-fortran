@@ -150,6 +150,7 @@ const INCUMBENT_GREEN_CELLS: readonly CompatCell[] = [
 const GF = ["16", "15", "14", "13", "12", "11"] as const;
 
 const IFX_LINUX = [
+  "2026.3",
   "2026.2",
   "2026.1",
   "2026.0",
@@ -180,6 +181,7 @@ const IFX_LINUX = [
 ] as const;
 
 const IFX_WINDOWS = [
+  "2026.3.0",
   "2026.2.1",
   "2026.2.0",
   "2026.1.1",
