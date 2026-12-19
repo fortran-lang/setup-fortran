@@ -1,0 +1,98 @@
+name: Canary
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  canary-report:
+    name: Weekly Canary Report
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - name: Create issue for failed integration jobs
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            if (run.event !== 'schedule') {
+              console.log(`Ignoring ${run.event} CI run; canary reports only cover scheduled runs.`);
+              return;
+            }
+
+            const jobs = [];
+            for (let page = 1; ; page++) {
+              const { data } = await github.rest.actions.listJobsForWorkflowRun({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: run.id,
+                per_page: 100,
+                page,
+              });
+              jobs.push(...data.jobs);
+              if (data.jobs.length < 100 || jobs.length >= data.total_count) break;
+            }
+
+            const reusableJobs = [
+              ['validation', 'Validation'],
+              ['aocc', 'AOCC'],
+              ['armflang', 'ARM Flang'],
+              ['gfortran', 'GFortran'],
+              ['flang', 'Flang'],
+              ['ifort', 'Ifort (Classic)'],
+              ['ifx', 'Ifx'],
+              ['lfortran', 'LFortran'],
+              ['nvfortran-ng', 'NVFortran NG'],
+              ['nvfortran', 'NVFORTRAN'],
+            ];
+            const inlineJobs = [
+              ['sequential installations', 'Sequential installations'],
+              ['cache save and restore (ifx)', 'Cache (ifx)'],
+              ['cache save and restore (nvfortran)', 'Cache (nvfortran)'],
+              ['cache save (gfortran)', 'Cache save (gfortran)'],
+              ['cache restore (gfortran)', 'Cache restore (gfortran)'],
+            ];
+            const labelFor = (name) => {
+              for (const [prefix, label] of inlineJobs) {
+                if (name.startsWith(prefix)) return label;
+              }
+              const prefix = name.split(' / ')[0];
+              const match = reusableJobs.find(([id]) => id === prefix);
+              return match ? match[1] : name;
+            };
+
+            const failed = new Set();
+            for (const job of jobs) {
+              if (job.conclusion !== 'failure' && job.conclusion !== 'timed_out') continue;
+              failed.add(labelFor(job.name));
+            }
+            if (failed.size === 0) {
+              console.log('All canary jobs passed.');
+              return;
+            }
+            const lines = [...failed].map((name) => `- ${name}`);
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `Weekly Canary: ${lines.length} integration job(s) failed`,
+              body: [
+                '## Weekly Canary Failure Report',
+                '',
+                'The weekly CI canary run detected failures in the following integration jobs:',
+                '',
+                ...lines,
+                '',
+                'These failures typically indicate upstream breakage — installer URLs, package repositories, Homebrew formulae, hosted runner images, or `latest` resolution may have changed without a code modification.',
+                '',
+                `[View the workflow run](${run.html_url}) for details on the failed jobs.`,
+              ].join('\n'),
+            });

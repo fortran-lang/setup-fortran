@@ -109,7 +109,9 @@ describe("workflow YAML schema", () => {
 });
 
 describe("ci.yml canary structure", () => {
-  const ciYml = loadWorkflows()["ci.yml"];
+  const workflows = loadWorkflows();
+  const ciYml = workflows["ci.yml"];
+  const canaryYml = workflows["canary.yml"];
 
   it("has a weekly schedule trigger", () => {
     const schedule = ciYml.on as Record<string, unknown>;
@@ -141,49 +143,42 @@ describe("ci.yml canary structure", () => {
     expect(concurrency?.["cancel-in-progress"]).toBe(true);
   });
 
-  it("has a canary-report job", () => {
-    expect(ciYml.jobs).toHaveProperty("canary-report");
+  it("does not define a canary-report job in ci.yml", () => {
+    expect(ciYml.jobs).not.toHaveProperty("canary-report");
   });
 
-  it("canary-report job only runs on schedule", () => {
-    const canary = ciYml.jobs["canary-report"];
-    expect(canary.if).toContain("github.event_name == 'schedule'");
-    expect(canary.if).not.toContain("workflow_dispatch");
+  it("runs the canary report in a separate workflow after CI completes on main", () => {
+    expect(canaryYml).toBeTruthy();
+    const on = canaryYml.on as Record<string, unknown>;
+    const workflowRun = on.workflow_run as {
+      workflows?: string[];
+      types?: string[];
+      branches?: string[];
+    };
+    expect(workflowRun).toBeTruthy();
+    expect(workflowRun.workflows).toContain("CI");
+    expect(workflowRun.types).toContain("completed");
+    expect(workflowRun.branches).toContain("main");
   });
 
-  it("canary-report has issues write permission", () => {
-    const canary = ciYml.jobs["canary-report"];
+  it("canary-report has permissions to read actions and write issues", () => {
+    const canary = canaryYml.jobs["canary-report"];
+    expect(canary.permissions).toHaveProperty("actions", "read");
     expect(canary.permissions).toHaveProperty("issues", "write");
     expect(canary.permissions).toHaveProperty("contents", "read");
   });
 
-  it("canary-report needs all compiler jobs", () => {
-    const canary = ciYml.jobs["canary-report"];
-    const needs = canary.needs as string[];
-    const compilers = [
-      "aocc",
-      "armflang",
-      "gfortran",
-      "flang",
-      "ifort",
-      "ifx",
-      "lfortran",
-      "nvfortran",
-      "nvfortran-ng",
-    ];
-    for (const c of compilers) {
-      expect(needs).toContain(c);
-    }
-  });
-
-  it("canary-report creates an issue via actions/github-script", () => {
-    const canary = ciYml.jobs["canary-report"];
+  it("canary-report only reports on scheduled CI runs", () => {
+    const canary = canaryYml.jobs["canary-report"];
     const steps = canary.steps as Array<{
       uses: string;
       with: { script: string };
     }>;
     expect(steps).toHaveLength(1);
     expect(steps[0].uses).toBe("actions/github-script@v9");
-    expect(steps[0].with.script).toContain("github.rest.issues.create");
+    const script = steps[0].with.script;
+    expect(script).toContain("run.event !== 'schedule'");
+    expect(script).toContain("listJobsForWorkflowRun");
+    expect(script).toContain("github.rest.issues.create");
   });
 });
