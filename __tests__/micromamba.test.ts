@@ -61,7 +61,7 @@ describe("installMicromamba", () => {
       expect.arrayContaining(["-o", archive, installer.url]),
     );
     expect(mockedVerify).toHaveBeenCalledWith(archive, installer.sha256);
-    expect(mockedExec).toHaveBeenNthCalledWith(2, "tar", [
+    expect(mockedExec).toHaveBeenNthCalledWith(2, '"tar"', [
       "-xf",
       archive,
       "-C",
@@ -76,7 +76,7 @@ describe("installMicromamba", () => {
 
     await installMicromamba(installer, "C:\\micromamba");
 
-    expect(mockedExec).toHaveBeenNthCalledWith(2, "tar", [
+    expect(mockedExec).toHaveBeenNthCalledWith(2, '"tar"', [
       "-xf",
       expect.stringContaining("micromamba-2.10.0-0.tar.bz2"),
       "-C",
@@ -88,7 +88,7 @@ describe("installMicromamba", () => {
 
   it("removes the archive when extraction fails", async () => {
     mockedExec.mockImplementation(async (commandLine) => {
-      if (commandLine === "tar") throw new Error("extraction failed");
+      if (commandLine === '"tar"') throw new Error("extraction failed");
       return 0;
     });
 
@@ -134,7 +134,8 @@ describe("installMicromamba", () => {
         );
         expect(mockedExec).toHaveBeenNthCalledWith(
           2,
-          expect.stringContaining("Git"),
+          // Quoted: the path contains a space and @actions/exec parses it.
+          expect.stringMatching(/^".*Git.*tar\.exe"$/),
           [
             "-xf",
             expect.stringContaining("micromamba-2.10.0-0.tar.bz2"),
@@ -156,7 +157,7 @@ describe("installMicromamba", () => {
 
         expect(mockedExec).toHaveBeenNthCalledWith(
           2,
-          "tar",
+          '"tar"',
           expect.arrayContaining(["--strip-components=2"]),
         );
       });

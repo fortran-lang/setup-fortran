@@ -149,7 +149,9 @@ export async function installMicromamba(
       );
     }
     extractArgs.push(installer.archiveMember);
-    await exec.exec(tarExecutable(), extractArgs);
+    // Quoted: @actions/exec parses the command string, so an unquoted Windows
+    // path like C:\Program Files\...\tar.exe would be split at the space.
+    await exec.exec(`"${tarExecutable()}"`, extractArgs);
   } finally {
     fs.rmSync(archive, { force: true });
   }
