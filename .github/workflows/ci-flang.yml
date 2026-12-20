@@ -13,6 +13,7 @@ jobs:
       matrix.toolchain.msystem }}
     if: github.actor != 'dependabot[bot]'
     runs-on: ${{ matrix.image }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
