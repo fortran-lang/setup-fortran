@@ -61,13 +61,12 @@ describe("installMicromamba", () => {
       expect.arrayContaining(["-o", archive, installer.url]),
     );
     expect(mockedVerify).toHaveBeenCalledWith(archive, installer.sha256);
-    expect(mockedExec).toHaveBeenNthCalledWith(2, '"tar"', [
-      "-xf",
-      archive,
-      "-C",
-      "/opt/micromamba",
-      "bin/micromamba",
-    ]);
+    expect(mockedExec).toHaveBeenNthCalledWith(
+      2,
+      '"tar"',
+      ["-xf", "micromamba-2.10.0-0.tar.bz2", "bin/micromamba"],
+      { cwd: "/opt/micromamba" },
+    );
     expect(mockedFs.rmSync).toHaveBeenCalledWith(archive, { force: true });
   });
 
@@ -76,14 +75,17 @@ describe("installMicromamba", () => {
 
     await installMicromamba(installer, "C:\\micromamba");
 
-    expect(mockedExec).toHaveBeenNthCalledWith(2, '"tar"', [
-      "-xf",
-      expect.stringContaining("micromamba-2.10.0-0.tar.bz2"),
-      "-C",
-      "C:\\micromamba",
-      "--strip-components=2",
-      "Library/bin/micromamba.exe",
-    ]);
+    expect(mockedExec).toHaveBeenNthCalledWith(
+      2,
+      '"tar"',
+      [
+        "-xf",
+        "micromamba-2.10.0-0.tar.bz2",
+        "--strip-components=2",
+        "Library/bin/micromamba.exe",
+      ],
+      { cwd: "C:\\micromamba" },
+    );
   });
 
   it("removes the archive when extraction fails", async () => {
@@ -138,12 +140,11 @@ describe("installMicromamba", () => {
           expect.stringMatching(/^".*Git.*tar\.exe"$/),
           [
             "-xf",
-            expect.stringContaining("micromamba-2.10.0-0.tar.bz2"),
-            "-C",
-            "C:\\micromamba",
+            "micromamba-2.10.0-0.tar.bz2",
             "--strip-components=2",
             "Library/bin/micromamba.exe",
           ],
+          { cwd: "C:\\micromamba" },
         );
       });
     });
@@ -159,6 +160,7 @@ describe("installMicromamba", () => {
           2,
           '"tar"',
           expect.arrayContaining(["--strip-components=2"]),
+          { cwd: "C:\\micromamba" },
         );
       });
     });

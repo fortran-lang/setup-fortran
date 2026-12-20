@@ -101202,14 +101202,14 @@ async function installMicromamba(installer, installDir) {
             installer.url,
         ]);
         await verifySha256(archive, installer.sha256);
-        const extractArgs = ["-xf", archive, "-C", installDir];
+        const extractArgs = ["-xf", installer.filename];
         if (installer.stripComponents > 0) {
             extractArgs.push(`--strip-components=${installer.stripComponents.toString()}`);
         }
         extractArgs.push(installer.archiveMember);
-        // Quoted: @actions/exec parses the command string, so an unquoted Windows
-        // path like C:\Program Files\...\tar.exe would be split at the space.
-        await exec(`"${tarExecutable()}"`, extractArgs);
+        // Run from installDir with a relative archive name: GNU tar on Windows
+        // treats a drive-letter path like C:\... as a remote "C:" host.
+        await exec(`"${tarExecutable()}"`, extractArgs, { cwd: installDir });
     }
     finally {
         external_fs_namespaceObject.rmSync(archive, { force: true });
