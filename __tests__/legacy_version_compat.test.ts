@@ -327,7 +327,7 @@ function buildInputs(
     os: platform,
     osVersion: "22.04",
     arch: arch === "arm64" ? Arch.ARM64 : Arch.X64,
-    cleanupDisk: false,
+    cleanupDisk: "false",
     updateEnvironment: true,
     cache: true,
     msystem: Msystem.Native,

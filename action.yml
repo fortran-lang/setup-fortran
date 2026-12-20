@@ -29,9 +29,11 @@ inputs:
     default: native
   cleanup-disk:
     description: >-
-      Free up disk space by removing large pre-installed toolkits. Currently
-      only supported for `nvfortran` and `nvfortran-ng` installations.
-      Defaults to `false`.
+      Free up disk space by removing large pre-installed toolkits. `true`
+      always cleans up, `false` never, and `auto` only when less than 25 GiB
+      is available on `/`. Needed because nvfortran needs ~17 GB but standard
+      hosted runners document only 14 GB SSD. Currently only supported for
+      `nvfortran` and `nvfortran-ng` installations. Defaults to `false`.
     required: false
     default: "false"
   update-environment:

@@ -35,7 +35,7 @@ describe("installDarwin (gfortran)", () => {
     os: OS.MacOS,
     osVersion: "13",
     arch: Arch.ARM64,
-    cleanupDisk: false,
+    cleanupDisk: "false",
     updateEnvironment: true,
     cache: true,
     msystem: Msystem.Native,

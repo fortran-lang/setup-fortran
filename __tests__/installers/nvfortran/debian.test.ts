@@ -31,7 +31,7 @@ describe("installDebian nvfortran", () => {
     os: OS.Linux,
     osVersion: "22.04",
     arch: Arch.X64,
-    cleanupDisk: false,
+    cleanupDisk: "false",
     updateEnvironment: true,
     cache: true,
     msystem: Msystem.Native,
@@ -49,6 +49,56 @@ describe("installDebian nvfortran", () => {
     (exec.getExecOutput as jest.Mock).mockResolvedValue({
       stdout: "install ok installed install ok installed",
       exitCode: 0,
+    });
+  });
+
+  describe("cleanup-disk", () => {
+    const mockDisk = (availGb: number): void => {
+      mockedExec.mockImplementation(async (commandLine, args, options) => {
+        if (commandLine === "nvfortran" && args?.[0] === "--version") {
+          options?.listeners?.stdout?.(Buffer.from("nvfortran 24.1-0"));
+        }
+        if (commandLine === "df") {
+          options?.listeners?.stdout?.(
+            Buffer.from(`Avail\n${availGb.toString()}G\n`),
+          );
+        }
+        return 0;
+      });
+    };
+
+    const cleaned = (): boolean =>
+      mockedExec.mock.calls.some(
+        ([commandLine, args]) =>
+          commandLine === "sudo" &&
+          args?.[0] === "docker" &&
+          args[1] === "image" &&
+          args[2] === "prune",
+      );
+
+    it("does nothing when false", async () => {
+      mockDisk(1);
+      await installDebian({ ...baseInputs, cleanupDisk: "false" });
+      expect(cleaned()).toBe(false);
+      expect(mockedExec.mock.calls.some(([cmd]) => cmd === "df")).toBe(false);
+    });
+
+    it("always cleans when true, even with plenty of space", async () => {
+      mockDisk(100);
+      await installDebian({ ...baseInputs, cleanupDisk: "true" });
+      expect(cleaned()).toBe(true);
+    });
+
+    it("auto skips cleanup when space is ample", async () => {
+      mockDisk(100);
+      await installDebian({ ...baseInputs, cleanupDisk: "auto" });
+      expect(cleaned()).toBe(false);
+    });
+
+    it("auto cleans when space is low", async () => {
+      mockDisk(10);
+      await installDebian({ ...baseInputs, cleanupDisk: "auto" });
+      expect(cleaned()).toBe(true);
     });
   });
 

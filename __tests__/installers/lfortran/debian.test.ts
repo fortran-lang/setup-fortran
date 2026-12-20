@@ -28,7 +28,7 @@ describe("installDebian (LFortran)", () => {
     os: OS.Linux,
     osVersion: "22.04",
     arch: Arch.X64,
-    cleanupDisk: false,
+    cleanupDisk: "false",
     updateEnvironment: true,
     cache: true,
     msystem: Msystem.Native,

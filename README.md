@@ -35,7 +35,7 @@ Migrating from `v1` requires only a few changes:
 | `compiler`           | Compiler to install (`gfortran`, `ifx`, `ifort`, `nvfortran`, `nvfortran-ng`, `aocc`, `lfortran`, `flang`, `armflang`)                                        | `gfortran` |
 | `version`            | Compiler version to install. Enclose the version string in quotation marks (e.g. `"2026.1.1"` or `"0.70.1"`). `latest` installs the newest release available for that compiler and platform. | `latest`   |
 | `msystem`            | Windows toolchain environment (`native`, `ucrt64`, `clang64`, `clangarm64`)                                                                                    | `native`   |
-| `cleanup-disk`       | Free up disk space by removing large pre-installed toolkits during `nvfortran`/`nvfortran-ng` setup (`true`, `false`)                                         | `false`    |
+| `cleanup-disk`       | Free disk space before NVIDIA installs (need ~17 GB; GitHub runners document 14 GB SSD): `false` never, `true` always, `auto` below 25 GiB free | `false`    |
 | `update-environment` | Whether to export toolchain environment variables (`FC`, `CC`, `CXX`, `FPM_*`, `F77`, `F90`, `FORTRAN_COMPILER`) into the runner environment (`true`, `false`) | `true`     |
 | `cache`              | Restore and save the compiler installation with the GitHub Actions cache (`true`, `false`). See [Caching](#caching) for details | `true`     |
 

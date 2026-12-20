@@ -61,7 +61,7 @@ describe("parseInputs", () => {
       osVersion: "5.15.0",
       arch: Arch.X64,
       msystem: Msystem.Native,
-      cleanupDisk: false,
+      cleanupDisk: "false",
       updateEnvironment: true,
       cache: true,
     });
@@ -77,7 +77,7 @@ describe("parseInputs", () => {
       osVersion: "5.15.0",
       arch: Arch.X64,
       msystem: Msystem.Native,
-      cleanupDisk: false,
+      cleanupDisk: "false",
       updateEnvironment: true,
       cache: true,
     });
@@ -425,6 +425,33 @@ describe("parseInputs", () => {
       });
       expect(() => parseInputs()).toThrow(
         'Unknown msystem "msys". Valid options: native, ucrt64, clang64, clangarm64',
+      );
+    });
+  });
+
+  describe("cleanup-disk input", () => {
+    it("defaults to false when omitted", () => {
+      const result = parseInputs();
+      expect(result.cleanupDisk).toBe("false");
+    });
+
+    it("accepts true, false and auto case-insensitively", () => {
+      for (const value of ["true", "false", " AUTO "]) {
+        mockedGetInput.mockImplementation((name) => {
+          if (name === "cleanup-disk") return value;
+          return "";
+        });
+        expect(parseInputs().cleanupDisk).toBe(value.trim().toLowerCase());
+      }
+    });
+
+    it("throws for unknown values", () => {
+      mockedGetInput.mockImplementation((name) => {
+        if (name === "cleanup-disk") return "sometimes";
+        return "";
+      });
+      expect(() => parseInputs()).toThrow(
+        'Unknown cleanup-disk "sometimes". Valid options: false, true, auto',
       );
     });
   });

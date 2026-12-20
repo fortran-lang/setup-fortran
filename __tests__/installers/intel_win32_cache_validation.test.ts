@@ -52,7 +52,7 @@ function inputsFor(compiler: Compiler, version: string): Inputs {
     os: OS.Windows,
     osVersion: "10.0.19045",
     arch: Arch.X64,
-    cleanupDisk: false,
+    cleanupDisk: "false",
     updateEnvironment: true,
     cache: true,
     msystem: Msystem.Native,

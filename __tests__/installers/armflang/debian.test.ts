@@ -37,7 +37,7 @@ describe("installDebian (ArmFlang)", () => {
     osVersion: "ubuntu24",
     arch: Arch.ARM64,
     msystem: Msystem.Native,
-    cleanupDisk: false,
+    cleanupDisk: "false",
     updateEnvironment: true,
     cache: true,
   };

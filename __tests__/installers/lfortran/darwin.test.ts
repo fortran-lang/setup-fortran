@@ -27,7 +27,7 @@ describe("installDarwin (LFortran)", () => {
     os: OS.MacOS,
     osVersion: "13",
     arch: Arch.X64,
-    cleanupDisk: false,
+    cleanupDisk: "false",
     updateEnvironment: true,
     cache: true,
     msystem: Msystem.Native,

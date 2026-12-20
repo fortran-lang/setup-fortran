@@ -68,7 +68,7 @@ describe("action invocation", () => {
         osVersion: "24.04",
         arch: Arch.X64,
         msystem: Msystem.Native,
-        cleanupDisk: false,
+        cleanupDisk: "false",
         updateEnvironment: true,
         cache: true,
       };
@@ -110,7 +110,7 @@ describe("action invocation", () => {
       osVersion: "24.04",
       arch: Arch.X64,
       msystem: Msystem.Native,
-      cleanupDisk: false,
+      cleanupDisk: "false",
       updateEnvironment: true,
       cache: true,
     };
@@ -158,7 +158,7 @@ describe("action invocation", () => {
       osVersion: "24.04",
       arch: Arch.X64,
       msystem: Msystem.Native,
-      cleanupDisk: false,
+      cleanupDisk: "false",
       updateEnvironment: false,
       cache: true,
     };
@@ -205,7 +205,7 @@ describe("action invocation", () => {
       osVersion: "14",
       arch: Arch.X64,
       msystem: Msystem.Native,
-      cleanupDisk: false,
+      cleanupDisk: "false",
       updateEnvironment: true,
       cache: true,
     };
@@ -276,7 +276,7 @@ describe("action invocation", () => {
         osVersion: os === OS.MacOS ? "14" : "24.04",
         arch: Arch.X64,
         msystem: Msystem.Native,
-        cleanupDisk: false,
+        cleanupDisk: "false",
         updateEnvironment: true,
         cache: true,
       };

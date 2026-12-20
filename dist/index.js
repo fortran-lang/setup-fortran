@@ -42287,6 +42287,11 @@ const Msystem = {
     Clang64: "clang64",
     ClangArm64: "clangarm64",
 };
+const CleanupDisk = {
+    Never: "false",
+    Always: "true",
+    Auto: "auto",
+};
 // Input sentinel: the user did not pin a version (or wrote "latest"). It
 // resolves to the first entry of the platform's supported-version list.
 const LATEST = "latest";
@@ -42302,7 +42307,7 @@ const DEFAULTS = {
     compiler: Compiler.GFortran,
     version: LATEST,
     msystem: Msystem.Native,
-    cleanupDisk: false,
+    cleanupDisk: CleanupDisk.Never,
     updateEnvironment: true,
 };
 const COMPILER_ALIASES = {
@@ -42397,11 +42402,18 @@ function parseMsystem(raw) {
         return val;
     throw new Error(`Unknown msystem "${raw}". Valid options: ${valid.join(", ")}`);
 }
+function parseCleanupDisk(raw) {
+    const valid = Object.values(CleanupDisk);
+    const val = (raw.toLowerCase().trim() || CleanupDisk.Never);
+    if (valid.includes(val))
+        return val;
+    throw new Error(`Unknown cleanup-disk "${raw}". Valid options: ${valid.join(", ")}`);
+}
 function parseInputs() {
     const rawCompiler = getInput("compiler").trim() || DEFAULTS.compiler;
     const rawVersion = getInput("version").trim() || DEFAULTS.version;
     const rawMsystem = getInput("msystem").trim();
-    const cleanupDisk = getBooleanInput("cleanup-disk");
+    const cleanupDisk = parseCleanupDisk(getInput("cleanup-disk"));
     const updateEnvironment = getBooleanInput("update-environment");
     const cache = getBooleanInput("cache");
     const compiler = parseCompiler(rawCompiler);
@@ -104648,8 +104660,7 @@ async function nvfortran_debian_installDebian(inputs) {
                 await exec("sudo", ["rm", "-rf", installDir]);
             }
         }
-        if (inputs.cleanupDisk)
-            await cleanupDisk();
+        await cleanupDiskIfRequested(inputs.cleanupDisk);
         info("Checking if legacy ncurses5 libs are needed...");
         if (compareNvhpcVersions(version, LEGACY_NCURSES_MAX_VERSION) <= 0 &&
             (await needsLegacyNcursesInstall())) {
@@ -104780,8 +104791,7 @@ async function installDebianNg(inputs) {
     }
     const aptArch = APT_ARCH[inputs.arch];
     info(`Installing nvfortran-ng ${version} on Linux (${inputs.arch})...`);
-    if (inputs.cleanupDisk)
-        await cleanupDisk();
+    await cleanupDiskIfRequested(inputs.cleanupDisk);
     info("Adding NVIDIA HPC SDK NG apt repository...");
     const repoUrl = `https://developer.download.nvidia.com/hpc-sdk/ngbeta/ubuntu/${aptArch}`;
     const keyring = "/usr/share/keyrings/nvidia-hpcsdk-archive-keyring.gpg";
@@ -104854,13 +104864,22 @@ async function installDebianNg(inputs) {
         cacheHit: false,
     };
 }
-async function cleanupDisk() {
+// The nvfortran install needs ~17GB. Hosted runners often have 85GB+ free,
+// so `auto` only reclaims space when it is actually tight.
+const AUTO_CLEANUP_THRESHOLD_GB = 25;
+async function cleanupDiskIfRequested(mode) {
+    if (mode === CleanupDisk.Never)
+        return;
     let output = "";
     await exec("df", ["--output=avail", "-BG", "/"], {
         listeners: { stdout: (data) => (output += data.toString()) },
         silent: true,
     });
     const availGb = parseInt(output.trim().split("\n")[1], 10);
+    if (mode === CleanupDisk.Auto && availGb >= AUTO_CLEANUP_THRESHOLD_GB) {
+        info(`${availGb.toString()}GB available; skipping disk cleanup (cleanup-disk: auto).`);
+        return;
+    }
     info(`${availGb.toString()}GB available. Running safe disk cleanup...`);
     await exec("sudo", ["apt-get", "clean"]);
     await exec("sudo", ["docker", "image", "prune", "--all", "--force"], {

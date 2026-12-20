@@ -32,6 +32,13 @@ export const Msystem = {
 } as const;
 export type Msystem = (typeof Msystem)[keyof typeof Msystem];
 
+export const CleanupDisk = {
+  Never: "false",
+  Always: "true",
+  Auto: "auto",
+} as const;
+export type CleanupDisk = (typeof CleanupDisk)[keyof typeof CleanupDisk];
+
 export interface Inputs {
   compiler: Compiler;
   version: string;
@@ -39,7 +46,7 @@ export interface Inputs {
   osVersion: string;
   arch: Arch;
   msystem: Msystem;
-  cleanupDisk: boolean;
+  cleanupDisk: CleanupDisk;
   updateEnvironment: boolean;
   cache: boolean;
 }

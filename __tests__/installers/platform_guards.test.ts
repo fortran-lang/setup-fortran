@@ -19,7 +19,7 @@ function makeInputs(overrides: Partial<Inputs> = {}): Inputs {
     osVersion: "24.04",
     arch: Arch.X64,
     msystem: Msystem.Native,
-    cleanupDisk: false,
+    cleanupDisk: "false",
     updateEnvironment: true,
     cache: true,
     ...overrides,

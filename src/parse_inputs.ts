@@ -1,12 +1,20 @@
 import * as core from "@actions/core";
 import * as os from "os";
-import { Compiler, OS, Arch, Msystem, LATEST, type Inputs } from "./types";
+import {
+  Compiler,
+  OS,
+  Arch,
+  Msystem,
+  CleanupDisk,
+  LATEST,
+  type Inputs,
+} from "./types";
 
 const DEFAULTS = {
   compiler: Compiler.GFortran,
   version: LATEST,
   msystem: Msystem.Native,
-  cleanupDisk: false,
+  cleanupDisk: CleanupDisk.Never,
   updateEnvironment: true,
 } as const;
 
@@ -113,11 +121,20 @@ function parseMsystem(raw: string): Msystem {
   );
 }
 
+function parseCleanupDisk(raw: string): CleanupDisk {
+  const valid = Object.values(CleanupDisk);
+  const val = (raw.toLowerCase().trim() || CleanupDisk.Never) as CleanupDisk;
+  if (valid.includes(val)) return val;
+  throw new Error(
+    `Unknown cleanup-disk "${raw}". Valid options: ${valid.join(", ")}`,
+  );
+}
+
 export function parseInputs(): Inputs {
   const rawCompiler = core.getInput("compiler").trim() || DEFAULTS.compiler;
   const rawVersion = core.getInput("version").trim() || DEFAULTS.version;
   const rawMsystem = core.getInput("msystem").trim();
-  const cleanupDisk = core.getBooleanInput("cleanup-disk");
+  const cleanupDisk = parseCleanupDisk(core.getInput("cleanup-disk"));
   const updateEnvironment = core.getBooleanInput("update-environment");
   const cache = core.getBooleanInput("cache");
 

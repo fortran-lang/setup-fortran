@@ -3,7 +3,7 @@ import * as exec from "@actions/exec";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
-import { Arch, type InstallationResult } from "../../types";
+import { Arch, CleanupDisk, type InstallationResult } from "../../types";
 import { resolveVersion } from "../../resolve_version";
 import type { Inputs } from "../../types";
 import { scopedSourceListOptions } from "../../apt_sources";
@@ -443,7 +443,7 @@ export async function installDebian(
         await exec.exec("sudo", ["rm", "-rf", installDir]);
       }
     }
-    if (inputs.cleanupDisk) await cleanupDisk();
+    await cleanupDiskIfRequested(inputs.cleanupDisk);
 
     core.info("Checking if legacy ncurses5 libs are needed...");
     if (
@@ -609,7 +609,7 @@ export async function installDebianNg(
 
   core.info(`Installing nvfortran-ng ${version} on Linux (${inputs.arch})...`);
 
-  if (inputs.cleanupDisk) await cleanupDisk();
+  await cleanupDiskIfRequested(inputs.cleanupDisk);
 
   core.info("Adding NVIDIA HPC SDK NG apt repository...");
   const repoUrl = `https://developer.download.nvidia.com/hpc-sdk/ngbeta/ubuntu/${aptArch}`;
@@ -707,7 +707,13 @@ export async function installDebianNg(
   };
 }
 
-async function cleanupDisk(): Promise<void> {
+// The nvfortran install needs ~17GB. Hosted runners often have 85GB+ free,
+// so `auto` only reclaims space when it is actually tight.
+const AUTO_CLEANUP_THRESHOLD_GB = 25;
+
+async function cleanupDiskIfRequested(mode: CleanupDisk): Promise<void> {
+  if (mode === CleanupDisk.Never) return;
+
   let output = "";
   await exec.exec("df", ["--output=avail", "-BG", "/"], {
     listeners: { stdout: (data) => (output += data.toString()) },
@@ -715,6 +721,12 @@ async function cleanupDisk(): Promise<void> {
   });
 
   const availGb = parseInt(output.trim().split("\n")[1], 10);
+  if (mode === CleanupDisk.Auto && availGb >= AUTO_CLEANUP_THRESHOLD_GB) {
+    core.info(
+      `${availGb.toString()}GB available; skipping disk cleanup (cleanup-disk: auto).`,
+    );
+    return;
+  }
   core.info(`${availGb.toString()}GB available. Running safe disk cleanup...`);
 
   await exec.exec("sudo", ["apt-get", "clean"]);

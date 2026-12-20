@@ -26,7 +26,7 @@ const baseInputs: Inputs = {
   osVersion: "22.04",
   arch: Arch.X64,
   msystem: Msystem.Native,
-  cleanupDisk: false,
+  cleanupDisk: "false",
   updateEnvironment: true,
   cache: true,
 };
@@ -302,7 +302,7 @@ describe("resolveVersion / resolveWindowsVersion error paths", () => {
     osVersion: "22.04",
     arch: Arch.X64,
     msystem: Msystem.Native,
-    cleanupDisk: false,
+    cleanupDisk: "false",
     updateEnvironment: true,
     cache: true,
   };

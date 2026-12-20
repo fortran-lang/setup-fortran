@@ -91,7 +91,7 @@ jobs:
         with:
           compiler: ${{ matrix.toolchain.compiler }}
           version: ${{ matrix.toolchain.version }}
-          cleanup-disk: true
+          cleanup-disk: auto
           cache: false
         timeout-minutes: 45
 

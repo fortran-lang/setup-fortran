@@ -25,7 +25,7 @@ describe("GFortran Debian Installer", () => {
     os: OS.Linux,
     osVersion: "20.04.6",
     arch: Arch.X64,
-    cleanupDisk: false,
+    cleanupDisk: "false",
     updateEnvironment: true,
     cache: true,
     msystem: Msystem.Native,
