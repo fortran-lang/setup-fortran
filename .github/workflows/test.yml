@@ -327,6 +327,38 @@ jobs:
           ${{ env.FC }} hello.f90 -o hello
           ./hello
 
+  test-outputs:
+    name: Test outputs without environment
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    env:
+      FC: unchanged
+      FPM_FC: unchanged
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Fortran without updating the environment
+        id: setup-fortran
+        uses: ./
+        with:
+          compiler: gcc
+          update-environment: false
+
+      - name: Verify outputs and environment
+        shell: bash
+        run: |
+          "${{ steps.setup-fortran.outputs.fc }}" --version
+          "${{ steps.setup-fortran.outputs.cc }}" --version
+          "${{ steps.setup-fortran.outputs.cxx }}" --version
+          if [[ "$FC" != "unchanged" || "$FPM_FC" != "unchanged" ]]; then
+            echo "The environment was updated: FC=$FC FPM_FC=$FPM_FC"
+            exit 1
+          fi
+
   compat:
     name: Report compatibility
     needs:
